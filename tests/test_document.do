@@ -52,6 +52,9 @@ cge_solve, name(notariff)
 tempfile f
 local md "`f'.md"
 local html "`f'.html"
+* the files of an earlier run with the same temporary name
+capture erase "`md'"
+capture erase "`html'"
 cge_report, sims(carbon notariff) document(`md')
 assert "`r(document)'" == "`md'"
 confirm file "`md'"
@@ -85,3 +88,5 @@ capture cge_report, document(`f'.docx)
 assert _rc == 198
 capture cge_report, document(`md', overwrite)
 assert _rc == 198
+capture erase "`md'"
+capture erase "`html'"
