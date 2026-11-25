@@ -67,9 +67,12 @@ follows the IFPRI and PEP traditions:
 - Policy optimisation with exact derivatives, constraints and shadow prices
   (`cge_optimize`); Nash equilibria and Stackelberg leaders (`cge_nash`).
 - Sensitivity of results to the elasticities or to any parameter
-  (`cge_sensitivity`).
+  (`cge_sensitivity`), by random draws, a Latin hypercube or Gaussian
+  quadrature, with the importance of each elasticity for each result and
+  draws from the standard errors of estimates.
 - Report tables for several simulations, on screen, as data or in Excel,
-  with measures written in the user language (`cge_results`, `cge_report`).
+  with measures written in the user language (`cge_results`, `cge_report`),
+  and a document of the model and its simulations in Markdown or HTML.
 - The link to household surveys (`cge_microsim`): poverty, inequality,
   incidence, the growth incidence curve, each household's equivalent and
   compensating variations, the Shapley decomposition by channel, fiscal
@@ -137,7 +140,9 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
 - Experimental links, on Stata 16 and later with Python: SuperLU and HiGHS
   through SciPy, IPOPT through cyipopt, and SCIP, for global solutions of
   nonconvex and mixed-integer programmes, through PySCIPOpt.
-- Diagnostics: the model checks (`cge_check`); the equation listing,
+- Diagnostics: the model checks (`cge_check`), including path
+  independence, reversal and the Jacobian at a simulation's solution; the
+  equation listing,
   infeasibility report and solution listing (`cge_listing`); the structure of
   the system, which names the equations and variables at fault in a
   structurally singular one and finds its blocks (`cge_structure`); and an
@@ -153,7 +158,8 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
   column, is read as it is.
 - A real SAM to work with: IFPRI's 2019 SAM for Malawi, shipped with the
   package and read by `cge_sam using cge_malawi_sam.csv`.
-- A library of published elasticities with their sources
+- A library of published elasticities with their sources, and the
+  estimation of elasticities from a country's own series
   (`cge_elasticities`).
 - `cge_gams` writes any model as a GAMS program: the standard model with an
   independent GAMS implementation that calibrates itself from the SAM, and a
