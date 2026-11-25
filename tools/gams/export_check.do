@@ -35,7 +35,7 @@ local sigmas sigmava(0.8) sigmaq(2) sigmat(2)
 local cases std closures unemployed mixed inst_les margins territorial sut health vat debt ///
     trade home wagecurve minwage outcomes fquant quota capacity peglimit nodeficit wagefloor swaps ftax ///
     nests nestvat outces user usersets conditions inequalities pairs replace cgenest functions bounds boundscon boxpair ///
-    addterm condsolve ifpri
+    addterm condsolve ifpri carbon carbonnest
 local ncase : word count `cases'
 
 tempname post
@@ -124,6 +124,42 @@ foreach case of local cases {
         quietly cge_calibrate, `sigmas' factorabroad(fcap:foreign flabn:0.5)
         cge_shock ad, elements(amaiz) scale(1.1)
         cge_shock tm, value(0)
+    }
+    else if "`case'" == "carbon" {
+        * emissions, a carbon price with exemptions and a credited border levy
+        * on IFPRI's 2019 SAM for Malawi (version 0.53.0); illustrative emissions
+        quietly cge_sam using cge_malawi_sam.csv, clear
+        quietly levelsof Code if substr(Code, 1, 1) == "a", local(acts) clean
+        quietly levelsof Code if substr(Code, 1, 1) == "c", local(coms) clean
+        quietly cge_aggregate, groups(gov: gov dtax) netdiagonal
+        quietly cge_balance, nodisplay
+        quietly cge_map, activities(`acts') commodities(`coms') factors(flabn flabp flabs flnd fcap) ///
+            households(hhdr1 hhdr2 hhdr3 hhdr4 hhdr5 hhdu1 hhdu2 hhdu3 hhdu4 hhdu5 ent) government(gov) ///
+            savinv(si) row(row) dirtax(gov) saltax(stax) imptax(mtax) splitmargins(trc)
+        matrix E = (900, 0, 0 \ 300, 0, 0 \ 0, 60, 0 \ 0, 0, 4 \ 50, 0, 0)
+        matrix rownames E = cchem celec acatt amaiz anmet
+        matrix colnames E = co2 ch4 n2o
+        quietly cge_calibrate, `sigmas' emissions(E) gwp(ch4:28 n2o:265) ///
+            bordershare(ctoba:0.3 csugr:0.5 ccott:0.4) embodied(total) factorabroad(fcap:foreign)
+        quietly cge_closure, government(fixgsav direct)
+        cge_shock cprice, value(0.02)
+        cge_shock ccover, elements(acatt amaiz) value(0)
+        cge_shock bprice, value(0.05)
+        cge_shock bcredit, value(1)
+    }
+    else if "`case'" == "carbonnest" {
+        * a carbon price on energy in a nest of capital and energy (version 0.53.0)
+        quietly cge_synthetic, clear nests
+        quietly cge_sam, labels(account)
+        quietly cge_map, activities(act_agr act_man act_ser act_ene) commodities(com_agr com_man com_ser com_ene) ///
+            factors(lab_hi lab_lo cap) households(hhd) government(gov) savinv(sav) row(row) ///
+            dirtax(tax_dir) saltax(tax_sal) imptax(tax_imp) factortax(tax_pay:lab_hi)
+        matrix N = (40 \ 5)
+        matrix rownames N = com_ene act_man
+        matrix colnames N = co2
+        quietly cge_calibrate, sigmava(0.5 1 1.5 0.8) sigmaq(2) sigmat(2) nests(labour: lab_hi lab_lo, ke: cap com_ene) ///
+            sigmanest(labour:1.5 ke:0.4) emissions(N)
+        cge_shock cprice, value(0.5)
     }
     else if "`case'" == "health" {
         quietly cge_synthetic, clear health

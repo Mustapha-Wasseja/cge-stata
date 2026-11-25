@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.37.0  30oct2026}{...}
+{* *! version 0.53.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 19 21 2}{...}
@@ -26,7 +26,7 @@ from the base, side by side. The tables are:
 government consumption, investment, purchases of the health insurance fund,
 exports and imports, real value added, price indexes, the exchange rate and
 the real exchange rate, private savings, investment and foreign savings{p_end}
-{p2col:{cmd:government}}revenue, spending, savings and revenue by tax, including VAT{p_end}
+{p2col:{cmd:government}}revenue, spending, savings and revenue by tax, including VAT and, with emissions accounts, the carbon price{p_end}
 {p2col:{cmd:debt}}interest paid at home and abroad, the primary balance, and public debt at the end of the period, at home, abroad (in local and foreign
 currency), in total and in per cent of nominal GDP, when the model has debt (from version 0.3.1){p_end}
 {p2col:{cmd:institutions}}income of households and enterprises; household consumption{p_end}
@@ -35,6 +35,8 @@ currency), in total and in per cent of nominal GDP, when the model has debt (fro
 {p2col:{cmd:commodities}}supply, price, output, domestic sales, exports and imports of each commodity{p_end}
 {p2col:{cmd:health}}health services and services per head, factor efficiency, the share of working time lost to illness (per cent) and days worked, the death
 rate (per 1,000) and the population index (from version 0.3.4), and the health insurance fund, when the model has them{p_end}
+{p2col:{cmd:emissions}}with emissions accounts (from version 0.53.0): CO2 equivalents in total, from processes, intermediate input, households,
+government and other final users, and by activity; each gas in its own units; the carbon price, carbon revenue and the border levy paid abroad{p_end}
 {p2col:{cmd:welfare}}equivalent and compensating variations of each household, in per cent of base consumption{p_end}
 {p2colreset}{...}
 

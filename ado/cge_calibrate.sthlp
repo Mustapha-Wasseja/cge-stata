@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.52.0  25nov2026}{...}
+{* *! version 0.53.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 22 24 2}{...}
@@ -17,7 +17,8 @@
 {opt for:eignborrowing(#)} {opt exporto:nly(names)} {opt exportd:emand(spec)}
 {opt unemp:loyment(spec)} {opt wagec:urve(spec)} {opt minw:age(spec)} {opt smooth:ing(#)}
 {opt sickd:ays(spec)} {opt sicke:las(spec)} {opt mort:ality(#)} {opt morte:las(#)}
-{opt nest:s(spec)} {opt sigman:est(spec)} {opt sigmaac(spec)} {opt factora:broad(spec)}]
+{opt nest:s(spec)} {opt sigman:est(spec)} {opt sigmaac(spec)} {opt factora:broad(spec)}
+{opt emis:sions(matname)} {opt gwp(spec)} {opt emb:odied(direct|total)} {opt border:share(spec)}]
 
 
 {title:Description}
@@ -123,6 +124,36 @@ the payments moves with factor income and the rest is fixed in foreign
 currency. Give one setting for every factor or {it:factor}{cmd::}{it:setting}
 pairs, for example {cmd:factorabroad(fcap:foreign flabn:0.5)}. The part fixed
 in foreign currency is the parameter {cmd:frow} of {helpb cge_shock}.
+
+{phang}
+{opt emissions(matname)} (from version 0.53.0; Reference Manual, {it:Emissions and carbon pricing})
+gives emissions accounts: a matrix with one column per gas, named by the gas,
+and one row per source, named by a commodity or an activity. Emissions in a
+commodity's row arise from its domestic use: intermediate input, household
+and government consumption, investment and the purchases of the health
+insurance fund, in proportion to the quantities; those in an activity's row
+are process emissions, in proportion to its output. Any unit may be used,
+such as kilotonnes. The carbon price, {cmd:cprice} of {helpb cge_shock}, is
+zero in the base; with emissions accounts it can be set, with exemptions, and
+a border levy on exports can be studied. The report has a table
+{cmd:emissions} ({helpb cge_report}).
+
+{phang}
+{opt gwp(spec)} gives the weights of the gases in CO2 equivalents, as
+{it:gas}{cmd::}{it:weight} pairs, for example {cmd:gwp(ch4:28 n2o:265)}; a gas
+not given has weight 1.
+
+{phang}
+{opt embodied(direct|total)} chooses the CO2 equivalents embodied in a unit of
+exports, on which a border levy is charged: the emissions of producing it
+({cmd:direct}, the default), or those with the emissions of its inputs at the
+same intensities ({cmd:total}).
+
+{phang}
+{opt bordershare(spec)} gives the shares of each commodity's exports that
+markets with a border carbon levy buy, as {it:commodity}{cmd::}{it:share}
+pairs or one share for every commodity exported from domestic output; zero by
+default. They are the parameter {cmd:bshare} of {helpb cge_shock}.
 
 {phang}
 {opt incelas(numlist)} and {opt frisch(numlist)} select linear expenditure
@@ -345,6 +376,51 @@ it changes the growth of the population and, with {opt deathfactors()} of
 {cmd:households(hhd) government(gov) savinv(sav) row(row) dirtax(tax_dir) saltax(tax_sal) imptax(tax_imp) factortax(tax_pay:lab_hi)}{p_end}
 
 {phang2}{cmd:. cge_calibrate, sigmava(0.8) sigmaq(2) sigmat(2) nests(labour: lab_hi lab_lo, ke: cap com_ene) sigmanest(labour:1.5 ke:0.4)}{p_end}
+
+{pstd}Emissions accounts and a carbon price (from version 0.53.0), with the same SAM: CO2 from the use
+of energy and from manufacturing's processes, which the price lowers through the nest of capital and
+energy{p_end}
+
+{phang2}{cmd:. matrix E = (40 \ 5)}{p_end}
+
+{phang2}{cmd:. matrix rownames E = com_ene act_man}{p_end}
+
+{phang2}{cmd:. matrix colnames E = co2}{p_end}
+
+{phang2}{cmd:. cge_calibrate, sigmava(0.8) sigmaq(2) sigmat(2) nests(labour: lab_hi lab_lo, ke: cap com_ene) sigmanest(labour:1.5 ke:0.4)}
+{cmd:emissions(E)}{p_end}
+
+{phang2}{cmd:. cge_shock cprice, value(0.5)}{p_end}
+
+{phang2}{cmd:. cge_solve, name(carbon)}{p_end}
+
+{phang2}{cmd:. cge_report, sims(carbon) tables(emissions government)}{p_end}
+
+{pstd}Several gases and a border levy on exports, with IFPRI's SAM for Malawi mapped as in the last
+example of {helpb cge_map}, and illustrative emissions: CO2 from fuels and electricity, methane from
+cattle{p_end}
+
+{phang2}{cmd:. matrix G = (900, 0 \ 300, 0 \ 0, 60)}{p_end}
+
+{phang2}{cmd:. matrix rownames G = cchem celec acatt}{p_end}
+
+{phang2}{cmd:. matrix colnames G = co2 ch4}{p_end}
+
+{phang2}{cmd:. cge_calibrate, sigmava(0.8) sigmaq(2) sigmat(2) emissions(G) gwp(ch4:28) bordershare(ctoba:0.3 csugr:0.5)}{p_end}
+
+{phang2}{cmd:. cge_shock bprice, value(0.05)}{p_end}
+
+{phang2}{cmd:. cge_solve, name(levy)}{p_end}
+
+{phang2}{cmd:. cge_shock cprice, value(0.05)}{p_end}
+
+{phang2}{cmd:. cge_shock bcredit, value(1)}{p_end}
+
+{phang2}{cmd:. cge_shock ccover, elements(acatt) value(0)}{p_end}
+
+{phang2}{cmd:. cge_solve, name(credited)}{p_end}
+
+{phang2}{cmd:. cge_report, sims(levy credited) tables(emissions macro)}{p_end}
 
 
 {title:Stored results}

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.52.0  25nov2026}{...}
+{* *! version 0.53.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 18 20 2}{...}
@@ -43,6 +43,13 @@ accumulate until {cmd:cge_shock, reset} restores all base values.
 {p2col:{cmd:trfr}}factor income from abroad (factors; foreign currency){p_end}
 {p2col:{cmd:frow}}factor income paid abroad fixed in foreign currency (factors; from version 0.52.0;
 {helpb cge_calibrate}, {opt factorabroad()}), for example profits repatriated abroad{p_end}
+{p2col:{cmd:cprice}}carbon price per CO2 equivalent, in real terms (no elements; with emissions accounts,
+{helpb cge_calibrate}, {opt emissions()}; from version 0.53.0){p_end}
+{p2col:{cmd:ccover}}share of each activity's emissions the carbon price covers, 1 in the base (activities), for example 0 to exempt agriculture{p_end}
+{p2col:{cmd:ccoverf}}share of final users' emissions the carbon price covers, 1 in the base (no elements){p_end}
+{p2col:{cmd:bprice}}price of a border carbon levy on exports per CO2 equivalent embodied, in foreign currency (no elements){p_end}
+{p2col:{cmd:bshare}}shares of each commodity's exports the border levy applies to (commodities exported from domestic output){p_end}
+{p2col:{cmd:bcredit}}share of the domestic carbon price credited against the border levy, 0 in the base (no elements){p_end}
 {p2col:{cmd:trgr}}transfers from the rest of the world to the government, for example budget support (foreign currency; no elements){p_end}
 {p2col:{cmd:trrg}}government transfers to the rest of the world (foreign currency; no elements){p_end}
 {p2col:{cmd:tshi}}health insurance contribution rates on factor income (factors){p_end}

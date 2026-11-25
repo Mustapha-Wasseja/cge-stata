@@ -5,6 +5,35 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.53.0
+
+Version 0.53.0 adds emissions accounts, carbon pricing and a border carbon
+levy on exports.
+
+**Emissions accounts.** `cge_calibrate, emissions()` takes a matrix of
+emissions by source and gas: commodities emit when used at home (by
+activities, households, government, investment), activities through their
+processes. `gwp()` weights the gases in CO2 equivalents.
+
+**Carbon pricing.** The carbon price `cprice`, a parameter of `cge_shock` in
+real terms, raises the prices final users pay, the cost of intermediate
+inputs and of process emissions, and government revenue; `ccover` exempts
+activities in part or in full and `ccoverf` final users. With nests of value
+added, activities substitute capital for energy. The revenue is recycled
+through the existing fiscal closures.
+
+**A border levy on exports.** A market with a border carbon levy (`bprice`, in
+foreign currency) buys the share `bshare` of a commodity's exports
+(`bordershare()`), charging their embodied CO2 equivalents, direct or with
+their inputs (`embodied()`). A share `bcredit` of the domestic carbon price is
+credited against the levy, so a domestic price keeps at home revenue that
+would otherwise be paid abroad.
+
+The report has a table `emissions`, and the government table the carbon
+revenue. The model is written to GAMS by `cge_gams`, with which it agrees
+within 3e-11. The tests are in `test_carbon.do`, and section 64 of the
+specification describes the equations.
+
 ## 0.52.0
 
 Version 0.52.0 adds two conventions of the IFPRI standard model that SAMs

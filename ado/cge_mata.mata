@@ -72,6 +72,19 @@ struct cge_par {
     // factor income paid abroad (from version 0.52.0): the part fixed in
     // foreign currency, by factor; the rest is a share of factor income
     real colvector frow
+    // emissions and carbon pricing (from version 0.53.0): emissions of each
+    // gas per unit of each commodity's domestic use and per unit of each
+    // activity's output, the gases' weights in CO2 equivalents and the CO2
+    // equivalents per unit; the carbon price in real terms, the shares of each
+    // activity's emissions and of final users' emissions it covers; the border
+    // levy on exports: its price in foreign currency, the shares of each
+    // commodity's exports it applies to, their embodied CO2 equivalents per
+    // unit and the credit for the domestic carbon price; the shares of the
+    // activities in each commodity's output (activity x commodity)
+    real matrix    ecg, eag
+    real colvector gwp, ecc, eca, ccover, bshare, beps
+    real scalar    cprice, ccoverf, bprice, bcredit
+    real matrix    msh
     // nests of value added (from version 0.5.1): shares of the nests at the
     // top of value added and their efficiency (nest x activity), shares of
     // commodities within their nests (commodity x activity), and the
@@ -103,6 +116,8 @@ struct cge_par {
 struct cge_model {
     // SAM as read (labels0, S0) and after rewriting layouts (labels, S)
     string colvector labels0, labels
+    // the gases of the emissions accounts (from version 0.53.0)
+    string colvector gases
     real matrix      S0, S
     real rowvector   rewritten
     real scalar      mapped, calibrated
@@ -298,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.52.0")
+    return("0.53.0")
 }
 
 // =====================================================================
@@ -1230,6 +1245,155 @@ string scalar _cge_role_norm(string scalar cell, string scalar account)
     }
     if (!max(has)) return("")
     return(invtokens(select(opts, has)))
+}
+
+// Carbon pricing (from version 0.53.0; model_spec.md, Section 64): whether
+// the model has emissions accounts
+real scalar _cge_co2(struct cge_model scalar M, struct cge_par scalar p)
+{
+    return(rows(p.ecc) == M.nC & rows(p.eca) == M.n & M.nC > 0)
+}
+
+// The price final users pay: PQ (1 + tv), plus the carbon price times the
+// CO2 equivalents per unit for the share of final users covered
+real colvector _cge_phf(struct cge_model scalar M, struct cge_par scalar p, real colvector PQ,
+                        real colvector tv, real scalar CPI)
+{
+    if (_cge_co2(M, p)) return(PQ :* (1 :+ tv) + (p.ccoverf * p.cprice * CPI) :* p.ecc)
+    return(PQ :* (1 :+ tv))
+}
+
+// The border levy on exports per unit, in local currency: the share of
+// exports levied, times their embodied CO2 equivalents, times the levy's
+// price less the credited domestic carbon price of their producers
+real colvector _cge_levy(struct cge_model scalar M, struct cge_par scalar p, real scalar EXR, real scalar CPI)
+{
+    if (!_cge_co2(M, p)) return(J(M.nC, 1, 0))
+    return(p.bshare :* p.beps :* (p.bprice * EXR :- (p.bcredit * p.cprice * CPI) :* (p.msh' * p.ccover)))
+}
+
+// CO2 equivalents emitted, by the users the carbon price covers (with
+// covered 1) or by all users (covered 0)
+real scalar _cge_co2use(struct cge_model scalar M, struct cge_par scalar p, real matrix QINT, real colvector QA,
+                        real matrix QH, real colvector QG, real colvector QINV, real colvector QSHI,
+                        real scalar covered)
+{
+    if (!_cge_co2(M, p)) return(0)
+    if (covered) {
+        return(sum(p.ccover :* (QINT' * p.ecc + p.eca :* QA)) +
+               p.ccoverf * (p.ecc' * (rowsum(QH) + QG + QINV + QSHI)))
+    }
+    return(sum(QINT' * p.ecc + p.eca :* QA) + p.ecc' * (rowsum(QH) + QG + QINV + QSHI))
+}
+
+// Weights of the gases in CO2 equivalents, from gwp(): gas:weight pairs, 1
+// for the gases not given
+real colvector _cge_gwp(string scalar spec, string colvector G)
+{
+    string rowvector tok
+    real colvector w, idx
+    real scalar k, q, v
+    w = J(rows(G), 1, 1)
+    tok = tokens(subinstr(spec, ",", " "))
+    for (k = 1; k <= cols(tok); k++) {
+        q = strpos(tok[k], ":")
+        if (q == 0) _cge_fail("gwp(): give gas:weight pairs, for example gwp(co2:1 ch4:28)", 198)
+        v = strtoreal(substr(tok[k], q + 1, .))
+        if (v >= . | v < 0) _cge_fail("gwp(): " + tok[k] + " does not give a weight of 0 or more", 198)
+        idx = selectindex(strlower(G) :== strlower(substr(tok[k], 1, q - 1)))
+        if (rows(idx) == 0) _cge_fail("gwp(): " + substr(tok[k], 1, q - 1) + " is not a column of the emissions matrix", 198)
+        w[idx] = J(rows(idx), 1, v)
+    }
+    return(w)
+}
+
+// Emissions accounts and carbon pricing at calibration (from version 0.53.0):
+// emissions per unit of each commodity's domestic use (intermediate input,
+// household and government consumption, investment, the health insurance
+// fund's purchases) and per unit of each activity's output; embodied CO2
+// equivalents per unit of exports, direct or with the inputs (total)
+void _cge_co2_calibrate(struct cge_model scalar M, struct cge_par scalar p, string scalar mname,
+                        string scalar s_gwp, string scalar s_emb, string scalar s_bsh,
+                        real matrix QINT0, real matrix QH0, real colvector QSHI0, real colvector QA0,
+                        real matrix MAKE0, real colvector QX0)
+{
+    real matrix E, A
+    string matrix rs, cs
+    real colvector use, ea, ec, k
+    real scalar i, n, nC, nG, v
+    string scalar r
+    n = M.n
+    nC = M.nC
+    p.cprice = 0
+    p.ccoverf = 1
+    p.bprice = 0
+    p.bcredit = 0
+    p.ccover = J(n, 1, 1)
+    if (mname == "") {
+        if (s_gwp != "" | s_emb != "" | s_bsh != "") _cge_fail("gwp(), embodied() and bordershare() need emissions()", 198)
+        p.ecg = J(0, 0, .)
+        p.eag = J(0, 0, .)
+        p.gwp = J(0, 1, .)
+        p.ecc = J(0, 1, .)
+        p.eca = J(0, 1, .)
+        p.bshare = J(0, 1, .)
+        p.beps = J(0, 1, .)
+        p.msh = J(0, 0, .)
+        M.gases = J(0, 1, "")
+        return
+    }
+    E = st_matrix(mname)
+    if (rows(E) * cols(E) == 0) _cge_fail("emissions(): matrix " + mname + " not found", 111)
+    if (hasmissing(E)) _cge_fail("emissions(): matrix " + mname + " has missing values", 504)
+    rs = st_matrixrowstripe(mname)
+    cs = st_matrixcolstripe(mname)
+    nG = cols(E)
+    M.gases = cs[., 2]
+    if (rows(uniqrows(strlower(M.gases))) < nG) _cge_fail("emissions(): the columns (gases) need different names", 198)
+    p.ecg = J(nC, nG, 0)
+    p.eag = J(n, nG, 0)
+    use = rowsum(QINT0) + rowsum(QH0) + p.qg + p.qinv + QSHI0
+    for (i = 1; i <= rows(E); i++) {
+        r = rs[i, 2]
+        k = selectindex(M.C :== r)
+        if (rows(k)) {
+            if (use[k[1]] <= 0) _cge_fail("emissions(): commodity " + r + " has no domestic use to emit from", 459)
+            p.ecg[k[1], .] = p.ecg[k[1], .] + E[i, .] :/ use[k[1]]
+            continue
+        }
+        k = selectindex(M.A :== r)
+        if (rows(k)) {
+            p.eag[k[1], .] = p.eag[k[1], .] + E[i, .] :/ QA0[k[1]]
+            continue
+        }
+        _cge_fail("emissions(): row " + r + " is neither a commodity nor an activity", 198)
+    }
+    p.gwp = _cge_gwp(s_gwp, M.gases)
+    p.ecc = p.ecg * p.gwp
+    p.eca = p.eag * p.gwp
+    p.msh = MAKE0 :/ (QX0' + (QX0' :== 0))
+    // embodied CO2 equivalents per unit of output of each activity, then of
+    // each commodity (direct), or with the inputs at the same intensities (total)
+    ea = (QINT0' * p.ecc + p.eca :* QA0) :/ QA0
+    ec = p.msh' * ea
+    if (s_emb == "" | s_emb == "direct") p.beps = ec
+    else if (s_emb == "total") {
+        A = (QINT0 :/ QA0') * p.msh
+        p.beps = lusolve(I(nC) - A', ec)
+        if (hasmissing(p.beps)) _cge_fail("embodied(total): the input-output system is singular", 459)
+    }
+    else _cge_fail("embodied() takes direct or total", 198)
+    if (s_bsh == "") p.bshare = J(nC, 1, 0)
+    else if (!strpos(s_bsh, ":") & cols(tokens(s_bsh)) == 1) {
+        v = strtoreal(s_bsh)
+        if (v >= . | v < 0 | v > 1) _cge_fail("bordershare() takes shares from 0 to 1", 198)
+        p.bshare = M.ce :* v
+    }
+    else p.bshare = _cge_values(s_bsh, M.C, 0, "bordershare")
+    if (hasmissing(p.bshare) | min(p.bshare) < 0 | max(p.bshare) > 1) _cge_fail("bordershare() takes shares from 0 to 1", 198)
+    _cge_fail_if((p.bshare :!= 0) :* (1 :- M.ce), M.C, "bordershare(): no exports from domestic output for", 459)
+    printf("{txt}Emissions accounts: {res}%g{txt} CO2 equivalents of {res}%f{txt} gas(es), from the use of {res}%f{txt} commodities and the output of {res}%f{txt} activities\n",
+           p.ecc' * use + p.eca' * QA0, nG, sum(rowsum(p.ecg :!= 0) :> 0), sum(rowsum(p.eag :!= 0) :> 0))
 }
 
 // Factor income paid abroad (from version 0.52.0): the weights of the
@@ -2809,7 +2973,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     real colvector rns, rf, rc, cdf, cdc
     real colvector oneA, oneC, oneF, oneH, oneD, DY, rs, tq, tm, tv, PH, pwe, PDD, unemp, rwage, ub, rent, ul, ur
     real rowvector SN
-    real scalar k, nH, nD, ka
+    real scalar k, nH, nD, ka, co2, tau
 
     // a standalone model (from version 0.13.0): the constraints and the user
     // equations only
@@ -2870,7 +3034,10 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     tq = p.tq :* TQADJ
     tm = p.tm :* TMADJ
     tv = p.tv :* TVADJ
-    PH = PQ :* (1 :+ tv)
+    // with the carbon cost of final users (from version 0.53.0, Section 64)
+    PH = _cge_phf(M, p, PQ, tv, CPI)
+    co2 = _cge_co2(M, p)
+    tau = (co2 ? p.cprice * CPI : 0)
     vint = tv * (1 :- p.kappa)'
     // World export prices: a variable where export demand is finite; the price
     // domestic buyers pay for domestic output, with domestic margins (13.2, 13.4)
@@ -2880,7 +3047,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     // 5.1 Price block; premiums on imports and exports (Section 16.1)
     _cge_put(M, L, R, K, record, "P1", PM, p.pwm :* (1 :+ tm + RM) :* EXR + p.ici' * PQ, M.cm)
     // (in Mata a - b binds more tightly than a :- b, so colon operators are used throughout)
-    _cge_put(M, L, R, K, record, "P2", PE, pwe :* (1 :- p.te :- RE) :* EXR - p.ice' * PQ, M.ce)
+    _cge_put(M, L, R, K, record, "P2", PE, pwe :* (1 :- p.te :- RE) :* EXR - p.ice' * PQ - _cge_levy(M, p, EXR, CPI), M.ce)
     // p.icm' * PQ: cost of margin services per unit of composite supply
     _cge_put(M, L, R, K, record, "P3", PQ :* (1 :- tq) :* QQ,
              M.cdo :* PDD :* QD + M.cm :* PM :* QM + (p.icm' * PQ) :* QQ, M.cq)
@@ -2891,8 +3058,16 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
         _cge_put(M, L, R, K, record, "P5", PA, p.theta * PX + rowsum(p.theta :* M.xac :* (PXAC :- PX')), oneA)
     }
     else _cge_put(M, L, R, K, record, "P5", PA, p.theta * PX, oneA)
-    _cge_put(M, L, R, K, record, "P6", PINTA, (p.ica :* (1 :+ vint))' * PQ, oneA)
-    _cge_put(M, L, R, K, record, "P7", PA :* (1 :- p.ta :- RA) :* QA, PVA :* QVA + PINTA :* QINTA, oneA)
+    // carbon costs of intermediate inputs and process emissions (from version 0.53.0)
+    if (co2) {
+        _cge_put(M, L, R, K, record, "P6", PINTA, (p.ica :* (1 :+ vint))' * PQ + p.ccover :* (p.ica' * (tau :* p.ecc)), oneA)
+        _cge_put(M, L, R, K, record, "P7", PA :* (1 :- p.ta :- RA) :* QA,
+                 PVA :* QVA + PINTA :* QINTA + p.ccover :* (tau :* p.eca) :* QA, oneA)
+    }
+    else {
+        _cge_put(M, L, R, K, record, "P6", PINTA, (p.ica :* (1 :+ vint))' * PQ, oneA)
+        _cge_put(M, L, R, K, record, "P7", PA :* (1 :- p.ta :- RA) :* QA, PVA :* QVA + PINTA :* QINTA, oneA)
+    }
     _cge_put(M, L, R, K, record, "P8", CPI, p.cwts' * PH, 1)
     _cge_put(M, L, R, K, record, "P9", DPI, p.dwts' * PD, 1)
 
@@ -2988,6 +3163,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
                  M.cd' :* (p.dvn :* pvaqva) + (1 :- M.cd') :* ((pvaqva :/ cessum) :* p.dvn :* (qna :^ (-rho :- 1))),
                  M.nn)
         pe = PQ :* (1 :+ vint)
+        if (co2) pe = pe + (tau :* p.ecc) * p.ccover'
         pnc = MC' * pnqn
         nsc = MC' * nsum :+ (M.nestc :== 0)
         _cge_put(M, L, R, K, record, "N3", cdc :* (pe :* QINT) + (1 :- cdc) :* pe,
@@ -3074,7 +3250,8 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
              + sum(p.te :* pwe :* QE) * EXR + sum(p.ta :* PA :* QA)
              + sum(tv :* PQ :* (rowsum(QH) + QG + QINV + QSHI + rowsum(QINT :* (1 :- p.kappa)')))
              + sum(YIF[nD + 1, .]) + p.trgr * EXR + p.trgg * CPI + rent[M.nF + nD + 1]
-             + sum(p.tf :* wage :* QF) + p.tfy' * YF, 1)
+             + sum(p.tf :* wage :* QF) + p.tfy' * YF
+             + tau * _cge_co2use(M, p, QINT, QA, QH, QG, QINV, QSHI, 1), 1)
     _cge_put(M, L, R, K, record, "I9", EG,
              PH' * QG + (sum(p.trdg) + p.trgg + p.trshi) * CPI + p.trrg * EXR
              + p.rd * p.ddebt + p.rf * p.fdebt * EXR, 1)
@@ -3100,7 +3277,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
              rowsum(QINT) + rowsum(QH) + QG + QINV + M.ct :* QT + M.cr :* QER + QSHI, M.cq)
     _cge_put(M, L, R, K, record, "S3",
              sum(p.pwm :* QM) + (sum(YIF[nD + 2, .]) + p.shir' * DY) / EXR + p.trrg + p.rf * p.fdebt
-             + rent[M.nF + nD + 2] / EXR,
+             + rent[M.nF + nD + 2] / EXR + sum(M.ce :* _cge_levy(M, p, EXR, CPI) :* QE) / EXR,
              sum(pwe :* QE) + sum(M.cr :* PQ :* QER) / EXR + sum(p.trdr) + sum(p.trfr) + p.trgr
              + p.trshir + FSAV, 1)
     _cge_put(M, L, R, K, record, "S4", YG, EG + GSAV, 1)
@@ -3385,7 +3562,8 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
                     string scalar s_xo, string scalar s_ed, string scalar s_un, string scalar s_wc,
                     string scalar s_mw, string scalar s_mu, string scalar s_sick, string scalar s_sickel,
                     string scalar s_mort, string scalar s_mortel, string scalar s_nest, string scalar s_nsig,
-                    string scalar s_ac, string scalar s_fab)
+                    string scalar s_ac, string scalar s_fab, string scalar s_em, string scalar s_gwp,
+                    string scalar s_emb, string scalar s_bsh)
 {
     struct cge_model scalar M
     struct cge_par scalar p
@@ -3414,7 +3592,7 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
     // with other elasticities
     M.calargs = (s_va, s_q, s_t, fqname, s_ie, s_fr, s_a, s_hc, s_hf, s_he, s_vc, s_debt, s_int,
                  s_hold, s_borrow, s_xo, s_ed, s_un, s_wc, s_mw, s_mu, s_sick, s_sickel, s_mort, s_mortel,
-                 s_nest, s_nsig, s_ac, s_fab)
+                 s_nest, s_nsig, s_ac, s_fab, s_em, s_gwp, s_emb, s_bsh)
     S = M.S
     n = M.n
     nC = M.nC
@@ -3813,6 +3991,8 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
     M.swfree = J(0, 1, .)
     // user parameters keep their base values (from version 0.7.1)
     p.upval = (rows(M.updef) ? M.p0.upval : J(0, 1, .))
+    // Emissions accounts and carbon pricing (from version 0.53.0)
+    _cge_co2_calibrate(M, p, s_em, s_gwp, s_emb, s_bsh, QINT0, QH0, QSHI0, QA0, MAKE0, QX0)
     M.p0 = p
     M.p = p
 
@@ -4865,6 +5045,13 @@ real matrix _cge_par_get(struct cge_par scalar p, string scalar name)
     if (name == "trdr") return(p.trdr)
     if (name == "trfr") return(p.trfr)
     if (name == "frow") return(rows(p.frow) == rows(p.trfr) ? p.frow : J(rows(p.trfr), 1, 0))
+    // carbon pricing (from version 0.53.0)
+    if (name == "cprice") return(p.cprice)
+    if (name == "ccover") return(p.ccover)
+    if (name == "ccoverf") return(p.ccoverf)
+    if (name == "bprice") return(p.bprice)
+    if (name == "bshare") return(p.bshare)
+    if (name == "bcredit") return(p.bcredit)
     if (name == "trgr") return(p.trgr)
     if (name == "trrg") return(p.trrg)
     if (name == "tshi") return(p.tshi)
@@ -4906,6 +5093,12 @@ void _cge_par_set(struct cge_par scalar p, string scalar name, real matrix v)
     else if (name == "trdr") p.trdr = v
     else if (name == "trfr") p.trfr = v
     else if (name == "frow") p.frow = v
+    else if (name == "cprice") p.cprice = v
+    else if (name == "ccover") p.ccover = v
+    else if (name == "ccoverf") p.ccoverf = v
+    else if (name == "bprice") p.bprice = v
+    else if (name == "bshare") p.bshare = v
+    else if (name == "bcredit") p.bcredit = v
     else if (name == "trgr") p.trgr = v
     else if (name == "trrg") p.trrg = v
     else if (name == "tshi") p.tshi = v
@@ -5014,6 +5207,19 @@ void _cge_shock(string scalar target, string scalar elems, string scalar mode, r
     else if (anyof(("ta", "ad", "kappa"), target)) {
         idx = _cge_elements(M.A, elems, "activities")
     }
+    // carbon pricing (from version 0.53.0), with emissions accounts
+    else if (anyof(("cprice", "ccover", "ccoverf", "bprice", "bshare", "bcredit"), target)) {
+        if (!_cge_co2(M, M.p)) _cge_fail(target + " needs emissions accounts: calibrate with emissions()", 459)
+        if (target == "ccover") idx = _cge_elements(M.A, elems, "activities")
+        else if (target == "bshare") {
+            idx = _cge_elements(M.C, elems, "commodities")
+            if (any(M.ce[idx] :== 0)) _cge_fail("bshare: no exports from domestic output for some of the commodities given", 459)
+        }
+        else {
+            if (elems != "" & elems != "all") _cge_fail(target + " has no elements", 198)
+            idx = 1
+        }
+    }
     else if (anyof(("trdg", "trdr"), target)) {
         idx = _cge_elements(M.D, elems, "households and enterprises")
     }
@@ -5041,6 +5247,7 @@ void _cge_shock(string scalar target, string scalar elems, string scalar mode, r
         v = _cge_par_get(M.p, target)
         v[idx] = (mode == "scale" ? v[idx] :* value : J(rows(idx), 1, value))
         if (target == "kappa" & (min(v) < 0 | max(v) > 1)) _cge_fail("VAT credit shares (kappa) must lie between 0 and 1", 198)
+        if (anyof(("ccover", "ccoverf", "bshare", "bcredit"), target) & (min(v) < 0 | max(v) > 1)) _cge_fail(target + " must lie between 0 and 1", 198)
         if (target == "sick" & (min(v) < 0 | max(v) >= 1)) _cge_fail("shares of working time lost (sick) must be at least 0 and below 1", 198)
         if (target == "mort" & (min(v) < 0 | max(v) >= 1)) _cge_fail("the death rate (mort) must be at least 0 and below 1", 198)
         _cge_par_set(M.p, target, v)
@@ -5064,7 +5271,7 @@ void _cge_shock_var(struct cge_model scalar M, string scalar target, string scal
     k = _cge_vidx(M, target)
     if (k == 0 & _cge_sa(M)) _cge_fail(target + " is not a user parameter or a variable of the model", 198)
     if (k == 0) {
-        _cge_fail(target + " is not a shockable parameter (tm te tq ta tv kappa pwm pwe ad af qg qinv trdg trdr trfr frow trgr trrg tshi qshi trshi trshir rd rf ddebt fdebt qlf wmin wref sick mort tf tfy) or model variable", 198)
+        _cge_fail(target + " is not a shockable parameter (tm te tq ta tv kappa pwm pwe ad af qg qinv trdg trdr trfr frow trgr trrg tshi qshi trshi trshir rd rf ddebt fdebt qlf wmin wref sick mort tf tfy cprice ccover ccoverf bprice bshare bcredit) or model variable", 198)
     }
     set = M.vset[k]
     if (set == "") {
@@ -6621,7 +6828,7 @@ void _cge_derive(struct cge_model scalar M, struct cge_par scalar p, real colvec
     EXR = _cge_v(M, x, 10)
     PQ = _cge_v(M, x, 8)
     TVADJ = _cge_v(M, x, 52)
-    PH = PQ :* (1 :+ p.tv :* TVADJ)
+    PH = _cge_phf(M, p, PQ, p.tv :* TVADJ, _cge_v(M, x, 11))
     if (M.dact[1]) {
         _cge_setv(M, x, "PM", M.cm :* (p.pwm :* (1 :+ p.tm :* _cge_v(M, x, 51) + _cge_v(M, x, 58)) :* EXR +
                                        p.ici' * PQ))
@@ -6670,6 +6877,9 @@ void _cge_reduce_setup(struct cge_model scalar M, real colvector rowid, real col
         // With VAT, government revenue (I8, exact derivatives) depends on QINT,
         // QH and QSHI, so they and PINTA are kept in the system
         if (M.ivattax > 0 & M.ivattax < . & anyof((3, 4, 6, 8), k)) continue
+        // with emissions accounts (from version 0.53.0), government revenue
+        // also depends on them, and the export price and PINTA on the carbon price
+        if (_cge_co2(M, M.p) & anyof((2, 3, 4, 6, 8), k)) continue
         g = _cge_find(M.ename, cand[k, 1])
         v = _cge_vidx(M, cand[k, 2])
         if (g == 0 | v == 0) continue
@@ -6889,6 +7099,8 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
     _cge_sp(M, rowid, boff, pr, pc, "P1", j, "PQ", i)
     _cge_sp_same(M, rowid, boff, pr, pc, "P2", ("PE", "PWE", "RE"))
     _cge_sp(M, rowid, boff, pr, pc, "P2", cC, "EXR", 1)
+    // the carbon price, in real terms, in the border levy (from version 0.53.0)
+    if (_cge_co2(M, p)) _cge_sp(M, rowid, boff, pr, pc, "P2", cC, "CPI", 1)
     _cge_nz(p.ice, i, j)
     _cge_sp(M, rowid, boff, pr, pc, "P2", j, "PQ", i)
     _cge_sp_same(M, rowid, boff, pr, pc, "P3", ("PQ", "QQ", "PD", "QD", "PM", "QM"))
@@ -6921,6 +7133,7 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
     _cge_nz(p.ica, i, j)
     _cge_sp(M, rowid, boff, pr, pc, "P6", j, "PQ", i)
     _cge_sp(M, rowid, boff, pr, pc, "P6", cA, "TVADJ", 1)
+    if (_cge_co2(M, p)) _cge_sp(M, rowid, boff, pr, pc, "P6", cA, "CPI", 1)
     // P7 has exact derivatives (_cge_dense2)
 
     // 5.2 Production block
@@ -6984,6 +7197,7 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
                 }
                 if (bb == 3) {
                     _cge_sp(M, rowid, boff, pr, pc, blk, e, "PQ", ce[k])
+                    if (_cge_co2(M, p)) _cge_sp(M, rowid, boff, pr, pc, blk, e, "CPI", 1)
                     _cge_sp(M, rowid, boff, pr, pc, blk, e, "TVADJ", 1)
                 }
             }
@@ -7078,6 +7292,7 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
     _cge_sp(M, rowid, boff, pr, pc, "I5", e, "PQ", floor((e :- 1) :/ nH) :+ 1)
     _cge_sp(M, rowid, boff, pr, pc, "I5", e, "EH", mod(e :- 1, nH) :+ 1)
     _cge_sp(M, rowid, boff, pr, pc, "I5", e, "TVADJ", 1)
+    if (_cge_co2(M, p)) _cge_sp(M, rowid, boff, pr, pc, "I5", e, "CPI", 1)
     // LES: every purchase of household h depends on the prices of its subsistence quantities
     for (k = 1; k <= nH; k++) {
         i = select(cC, p.gamma[., k] :!= 0)
@@ -7091,6 +7306,7 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
     _cge_sp(M, rowid, boff, pr, pc, "I5H", e, "PA", floor((e :- 1) :/ nH) :+ 1)
     _cge_sp(M, rowid, boff, pr, pc, "I5H", e, "EH", mod(e :- 1, nH) :+ 1)
     _cge_sp(M, rowid, boff, pr, pc, "I5H", e, "TVADJ", 1)
+    if (_cge_co2(M, p)) _cge_sp(M, rowid, boff, pr, pc, "I5H", e, "CPI", 1)
     for (k = 1; k <= nH; k++) {
         i = select(cC, p.gamma[., k] :!= 0)
         for (g = 1; g <= rows(i); g++) _cge_sp(M, rowid, boff, pr, pc, "I5H", (cA :- 1) :* nH :+ k, "PQ", i[g])
@@ -7115,6 +7331,7 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
     _cge_sp(M, rowid, boff, pr, pc, "I14", J(nC, 1, 1), "QSHI", cC)
     _cge_sp(M, rowid, boff, pr, pc, "I14", 1, "YSHI", 1)
     _cge_sp(M, rowid, boff, pr, pc, "I14", 1, "TVADJ", 1)
+    if (_cge_co2(M, p)) _cge_sp(M, rowid, boff, pr, pc, "I14", 1, "CPI", 1)
 
     // Labour-market regimes (Section 14)
     _cge_sp_same(M, rowid, boff, pr, pc, "L1", ("W", "QFS", "LSW"))
@@ -7189,7 +7406,8 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     real matrix G, WFD, QF, YIF, QH, QINT
     real colvector PQ, QQ, QM, QE, PA, QA, QG, QINV, QER, YI, TINS, MPS, W, cQF, cWFD, cYIF
     real colvector QSHI, tq, tm, tv, PH, vbase, cQH, cQINT, PWE, pwe, YF
-    real scalar EXR, FSAV, nA, nF, nD, nH, f, r, A, B, c, TQADJ, TMADJ, TVADJ
+    real scalar EXR, FSAV, nA, nF, nD, nH, f, r, A, B, c, TQADJ, TMADJ, TVADJ, CPI, co2, tau
+    real colvector dph, lev, kc, cQE
 
     // a standalone model has no rows of exact derivatives (from version 0.13.0)
     if (_cge_sa(M)) return(J(0, rows(x), 0))
@@ -7212,7 +7430,12 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     tq = p.tq :* TQADJ
     tm = p.tm :* TMADJ
     tv = p.tv :* TVADJ
-    PH = PQ :* (1 :+ tv)
+    // carbon pricing (from version 0.53.0)
+    CPI = _cge_v(M, x, 11)
+    co2 = _cge_co2(M, p)
+    tau = (co2 ? p.cprice * CPI : 0)
+    dph = (co2 ? (p.ccoverf * p.cprice) :* p.ecc : J(M.nC, 1, 0))
+    PH = _cge_phf(M, p, PQ, tv, CPI)
     // VAT base by commodity: final demand and the inputs activities cannot recover
     vbase = rowsum(QH) + QG + QINV + QSHI + rowsum(QINT :* (1 :- p.kappa)')
     cQH = _cge_vcols(M, "QH")
@@ -7225,6 +7448,7 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     G[1, _cge_vcols(M, "CPI")] = 1
     G[1, _cge_vcols(M, "PQ")'] = -(p.cwts :* (1 :+ tv))'
     G[1, _cge_vcols(M, "TVADJ")] = -sum(p.cwts :* PQ :* p.tv)
+    G[1, _cge_vcols(M, "CPI")] = 1 - p.cwts' * dph
     G[2, _cge_vcols(M, "DPI")] = 1
     G[2, _cge_vcols(M, "PD")'] = -p.dwts'
     // I1: factor incomes
@@ -7264,6 +7488,20 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     G[r, _cge_vcols(M, "QA")'] = -(p.ta :* PA)'
     G[r, cYIF[|nD * nF + 1 \ (nD + 1) * nF|]'] = J(1, nF, -1)
     G[r, _cge_vcols(M, "CPI")] = -p.trgg
+    // carbon revenue (from version 0.53.0)
+    if (co2) {
+        c = _cge_vcols(M, "CPI")
+        G[r, c] = G[r, c] - p.cprice * _cge_co2use(M, p, QINT, QA, QH, QG, QINV, QSHI, 1)
+        G[r, _cge_vcols(M, "QA")'] = G[r, _cge_vcols(M, "QA")'] - (tau :* p.ccover :* p.eca)'
+        G[r, _cge_vcols(M, "QG")'] = G[r, _cge_vcols(M, "QG")'] - (tau * p.ccoverf) :* p.ecc'
+        G[r, _cge_vcols(M, "QINV")'] = G[r, _cge_vcols(M, "QINV")'] - (tau * p.ccoverf) :* p.ecc'
+        G[r, _cge_vcols(M, "QSHI")'] = G[r, _cge_vcols(M, "QSHI")'] - (tau * p.ccoverf) :* p.ecc'
+        for (c = 1; c <= M.nC; c++) {
+            if (p.ecc[c] == 0) continue
+            G[r, cQH[|(c - 1) * nH + 1 \ c * nH|]'] = G[r, cQH[|(c - 1) * nH + 1 \ c * nH|]'] :- tau * p.ccoverf * p.ecc[c]
+            G[r, cQINT[|(c - 1) * nA + 1 \ c * nA|]'] = G[r, cQINT[|(c - 1) * nA + 1 \ c * nA|]'] - (tau * p.ecc[c]) :* p.ccover'
+        }
+    }
     _cge_rent_grad(M, p, x, nF + nD + 1, G, r, -1, 0)
     // taxes on factor use and income (from version 0.5.0)
     YF = _cge_v(M, x, 27)
@@ -7282,7 +7520,7 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     G[r, _cge_vcols(M, "PQ")'] = -((1 :+ tv) :* QG)'
     G[r, _cge_vcols(M, "QG")'] = -PH'
     G[r, _cge_vcols(M, "TVADJ")] = -sum(p.tv :* PQ :* QG)
-    G[r, _cge_vcols(M, "CPI")] = -(sum(p.trdg) + p.trgg + p.trshi)
+    G[r, _cge_vcols(M, "CPI")] = -(sum(p.trdg) + p.trgg + p.trshi) - dph' * QG
     G[r, _cge_vcols(M, "EXR")] = -(p.trrg + p.rf * p.fdebt)
     // S1: factor markets
     for (f = 1; f <= nF; f++) {
@@ -7305,6 +7543,15 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     G[r, _cge_vcols(M, "PQ")'] = -(M.cr :* QER)' :/ EXR
     G[r, _cge_vcols(M, "QER")'] = -(M.cr :* PQ)' :/ EXR
     G[r, _cge_vcols(M, "FSAV")] = -1
+    // the border levy on exports, paid abroad (from version 0.53.0)
+    if (co2) {
+        lev = M.ce :* _cge_levy(M, p, EXR, CPI)
+        kc = M.ce :* p.bshare :* p.beps :* (p.bcredit * p.cprice) :* (p.msh' * p.ccover)
+        cQE = _cge_vcols(M, "QE")
+        G[r, cQE'] = G[r, cQE'] + (lev :/ EXR)'
+        G[r, _cge_vcols(M, "CPI")] = G[r, _cge_vcols(M, "CPI")] - sum(kc :* QE) / EXR
+        G[r, _cge_vcols(M, "EXR")] = G[r, _cge_vcols(M, "EXR")] + CPI * sum(kc :* QE) / EXR^2
+    }
     _cge_rent_grad(M, p, x, nF + nD + 2, G, r, 1, 1)
     // S5: savings-investment balance
     r = 6 + 2 * nF
@@ -7318,6 +7565,7 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     G[r, _cge_vcols(M, "PQ")'] = -((1 :+ tv) :* QINV)'
     G[r, _cge_vcols(M, "QINV")'] = -PH'
     G[r, _cge_vcols(M, "TVADJ")] = -sum(p.tv :* PQ :* QINV)
+    G[r, _cge_vcols(M, "CPI")] = G[r, _cge_vcols(M, "CPI")] - dph' * QINV
     G[r, _cge_vcols(M, "WALRAS")] = -1
     // user variables added to these rows (from version 0.40.0)
     return(_cge_u_adddense(M, G, 1))
@@ -7371,7 +7619,7 @@ real matrix _cge_dense2(struct cge_model scalar M, struct cge_par scalar p, real
     real matrix G
     real colvector PQ, EH, PA, QA, PVA, QVA, PINTA, QINTA, cQQ, cPQ, cEH, cQINTA, cQINT, cQH, cQT
     real colvector cQSHI, cQG, cQINV, cQER, cPA, cQA, cPVA, cQVA, cPINTA, g, gh, cQD, cQM, cQE, RA, cRA
-    real scalar nC, nA, nH, c, a, h, r, sh, cSHIADJ
+    real scalar nC, nA, nH, c, a, h, r, sh, cSHIADJ, CPI, cCPI
 
     if (_cge_sa(M)) return(J(0, rows(x), 0))
     nC = M.nC
@@ -7394,6 +7642,7 @@ real matrix _cge_dense2(struct cge_model scalar M, struct cge_par scalar p, real
     cQD = _cge_vcols(M, "QD");       cQM = _cge_vcols(M, "QM")
     cQE = _cge_vcols(M, "QE")
     RA = _cge_vn(M, x, "RA");        cRA = _cge_vcols(M, "RA")
+    CPI = _cge_vn(M, x, "CPI");      cCPI = _cge_vcols(M, "CPI")
 
     // S2: QQ - (sum_a QINT + sum_h QH + QG + QINV + QT + QER + QSHI)
     for (c = 1; c <= nC; c++) {
@@ -7438,6 +7687,11 @@ real matrix _cge_dense2(struct cge_model scalar M, struct cge_par scalar p, real
         G[r, cQINTA[a]] = -PINTA[a]
         if (reduced & M.dact[3]) G[r, cPQ'] = -QINTA[a] :* p.ica[., a]'
         else G[r, cPINTA[a]] = -QINTA[a]
+        // process emissions at the carbon price (from version 0.53.0)
+        if (_cge_co2(M, p)) {
+            G[r, cQA[a]] = G[r, cQA[a]] - p.ccover[a] * p.cprice * CPI * p.eca[a]
+            G[r, cCPI] = G[r, cCPI] - p.ccover[a] * p.cprice * p.eca[a] * QA[a]
+        }
     }
     // user variables added to these rows (from version 0.40.0)
     G = _cge_u_adddense(M, G, 2)
@@ -7767,6 +8021,8 @@ real matrix _cge_el(real matrix i, real matrix k, real scalar nc)
 // The entries of d(L - R)/dx of every equation element at x
 void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvector x, struct cge_trip scalar T)
 {
+    real scalar co2, tau
+    real colvector dph
     real matrix PA, PVA, PINTA, PX, PD, PE, PM, PQ, W, EXR, CPI
     real matrix QA, QVA, QINTA, QF, QINT, QX, QD, QE, QM, QQ, QH, QG, QINV, QFS
     real matrix YF, YI, EH, TINS, MPS, WFDIST, QT, QER, YSHI, EFF, HS
@@ -7823,8 +8079,13 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     tq = p.tq :* TQADJ
     tm = p.tm :* TMADJ
     tv = p.tv :* TVADJ
-    PH = PQ :* (1 :+ tv)
+    PH = _cge_phf(M, p, PQ, tv, CPI)
     vint = tv * (1 :- p.kappa)'
+    // carbon pricing (from version 0.53.0): its price in real terms, and the
+    // derivatives of the final users' price with respect to CPI
+    co2 = _cge_co2(M, p)
+    tau = (co2 ? p.cprice * CPI : 0)
+    dph = (co2 ? (p.ccoverf * p.cprice) :* p.ecc : J(nC, 1, 0))
     pwe = M.ced :* PWE + (1 :- M.ced) :* p.pwe
     PDD = PD + p.icd' * PQ
 
@@ -7859,6 +8120,10 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     _cge_jd(M, T, bo, "P2", cC, "PWE", cC, -M.ced :* (1 :- p.te :- RE) :* EXR)
     _cge_jd(M, T, bo, "P2", cC, "RE", cC, pwe :* EXR)
     _cge_jd(M, T, bo, "P2", cC, "EXR", 1, -pwe :* (1 :- p.te :- RE))
+    if (co2) {
+        _cge_jd(M, T, bo, "P2", cC, "EXR", 1, p.bshare :* p.beps :* p.bprice)
+        _cge_jd(M, T, bo, "P2", cC, "CPI", 1, -p.bshare :* p.beps :* (p.bcredit * p.cprice) :* (p.msh' * p.ccover))
+    }
     _cge_nzv(p.ice, i, j, v)
     _cge_jd(M, T, bo, "P2", j, "PQ", i, v)
     _cge_jd(M, T, bo, "P3", cC, "PQ", cC, (1 :- tq) :* QQ)
@@ -7890,6 +8155,7 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     _cge_nzv(p.ica :* (1 :+ vint), i, j, v)
     _cge_jd(M, T, bo, "P6", j, "PQ", i, -v)
     _cge_jd(M, T, bo, "P6", cA, "TVADJ", 1, -((p.ica :* (p.tv * (1 :- p.kappa)'))' * PQ))
+    if (co2) _cge_jd(M, T, bo, "P6", cA, "CPI", 1, -p.ccover :* (p.ica' * (p.cprice :* p.ecc)))
     _cge_jd(M, T, bo, "P7", cA, "PA", cA, (1 :- p.ta :- RA) :* QA)
     _cge_jd(M, T, bo, "P7", cA, "QA", cA, PA :* (1 :- p.ta :- RA))
     _cge_jd(M, T, bo, "P7", cA, "RA", cA, -PA :* QA)
@@ -7897,6 +8163,10 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     _cge_jd(M, T, bo, "P7", cA, "QVA", cA, -PVA)
     _cge_jd(M, T, bo, "P7", cA, "PINTA", cA, -QINTA)
     _cge_jd(M, T, bo, "P7", cA, "QINTA", cA, -PINTA)
+    if (co2) {
+        _cge_jd(M, T, bo, "P7", cA, "QA", cA, -p.ccover :* (tau :* p.eca))
+        _cge_jd(M, T, bo, "P7", cA, "CPI", 1, -p.ccover :* (p.cprice :* p.eca) :* QA)
+    }
 
     // 5.2 Production block
     _cge_jd(M, T, bo, "Q1", cA, "QVA", cA, 1)
@@ -8105,13 +8375,18 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
                 _cge_jd(M, T, bo, "N2", (n - 1) * nA :+ cA, "DW", J(nA, 1, gg), -(dq :* M.fa[gg, .] :* (p.af[gg] * EFF[gg]) :* QF[gg, .])')
             }
         }
-        // N3, by commodity in a nest
+        // N3, by commodity in a nest, with the carbon cost (from version 0.53.0)
         pe = PQ :* (1 :+ vint)
+        if (co2) pe = pe + (tau :* p.ecc) * p.ccover'
         for (c = 1; c <= nC; c++) {
             n = M.nestc[c]
             if (!n) continue
             rr = rns[n]
             Ns = nsum[n, .]
+            if (co2) {
+                _cge_jd(M, T, bo, "N3", (c - 1) * nA :+ cA, "CPI", 1,
+                        (M.cdn[n] ? QINT[c, .]' : J(nA, 1, 1)) :* (p.cprice * p.ecc[c]) :* p.ccover)
+            }
             if (M.cdn[n]) {
                 _cge_jd(M, T, bo, "N3", (c - 1) * nA :+ cA, "PQ", c, ((1 :+ vint[c, .]) :* QINT[c, .])')
                 _cge_jd(M, T, bo, "N3", (c - 1) * nA :+ cA, "TVADJ", 1, (PQ[c] * p.tv[c] :* (1 :- p.kappa') :* QINT[c, .])')
@@ -8303,6 +8578,10 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     _cge_jd(M, T, bo, "I5H", eAH, "PA", _cge_rowi(nA, nH), QHA - p.gammah)
     _cge_jd(M, T, bo, "I5H", eAH, "EH", _cge_coli(nA, nH), -p.betah)
     _cge_jd(M, T, bo, "I5H", eAH, "TVADJ", 1, p.betah :* (J(nA, 1, 1) * ((p.tv :* PQ)' * p.gamma)))
+    if (co2) {
+        _cge_jd(M, T, bo, "I5", eCH, "CPI", 1, dph :* (QH - p.gamma) + p.beta :* (J(nC, 1, 1) * (dph' * p.gamma)))
+        _cge_jd(M, T, bo, "I5H", eAH, "CPI", 1, p.betah :* (J(nA, 1, 1) * (dph' * p.gamma)))
+    }
     for (hh = 1; hh <= nH; hh++) {
         // supernumerary spending depends on the prices of the subsistence quantities
         if (any(p.gamma[., hh])) {
@@ -8340,6 +8619,7 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     _cge_jd(M, T, bo, "I14", 1, "TVADJ", 1, sum(p.tv :* PQ :* _cge_v(M, x, 47)))
     _cge_jd(M, T, bo, "I14", J(nC, 1, 1), "QSHI", cC, PH)
     _cge_jd(M, T, bo, "I14", 1, "YSHI", 1, -(1 - p.sshi))
+    if (co2) _cge_jd(M, T, bo, "I14", 1, "CPI", 1, dph' * _cge_v(M, x, 47))
 
     // Labour-market regimes
     unemp = 1 :- QFS :/ p.qlf
@@ -11479,7 +11759,7 @@ real scalar _cge_sim_index(struct cge_model scalar M, string scalar sim)
 // 0.3.1): PH = PQ (1 + tv TVADJ)
 real colvector _cge_ph(struct cge_model scalar M, struct cge_par scalar p, real colvector x)
 {
-    return(_cge_v(M, x, 8) :* (1 :+ p.tv :* _cge_v(M, x, 52)))
+    return(_cge_phf(M, p, _cge_v(M, x, 8), p.tv :* _cge_v(M, x, 52), _cge_v(M, x, 11)))
 }
 
 // World export prices: PWE where export demand is finite, else pwe (13.2)
@@ -11523,6 +11803,11 @@ real colvector _cge_nestbuy(struct cge_model scalar M, struct cge_par scalar p, 
     if (!any(M.ecell)) return(J(M.n, 1, 0))
     PQ = _cge_vn(M, (base ? M.x0 : x), "PQ")
     TVADJ = _cge_vn(M, (base ? M.x0 : x), "TVADJ")
+    // with the carbon cost of the activities covered (from version 0.53.0)
+    if (_cge_co2(M, p)) {
+        return(colsum(M.ecell :* (PQ :* (1 :+ (p.tv :* TVADJ) * (1 :- p.kappa)') +
+               (p.cprice * _cge_vn(M, (base ? M.x0 : x), "CPI")) :* p.ecc * p.ccover') :* _cge_vn(M, x, "QINT"))')
+    }
     return(colsum(M.ecell :* PQ :* (1 :+ (p.tv :* TVADJ) * (1 :- p.kappa)') :* _cge_vn(M, x, "QINT"))')
 }
 
@@ -11549,13 +11834,59 @@ real scalar _cge_gdpgap(struct cge_model scalar M, struct cge_par scalar p, real
     ab = _cge_rents_abroad(M, p, x)
     expend = _cge_ph(M, p, x)' * (rowsum(QH) + QG + QINV + QSHI) + PQ' * QER +
              PA' * rowsum(_cge_v(M, x, 54)) + EXR * (_cge_pwe(M, p, x)' * QE) - ab[2] - EXR * (p.pwm' * QM) - ab[1]
+    // the border levy on exports is paid abroad (from version 0.53.0)
+    expend = expend - sum(M.ce :* _cge_levy(M, p, EXR, _cge_v(M, x, 11)) :* QE)
     // the commodities in nests of value added are intermediate inputs (from version 0.5.1)
     income = PVA' * QVA - sum(_cge_nestbuy(M, p, x, 0)) + sum(p.tq :* _cge_v(M, x, 50) :* PQ :* QQ) +
              EXR * sum(p.tm :* _cge_v(M, x, 51) :* p.pwm :* QM) +
              EXR * sum(p.te :* _cge_pwe(M, p, x) :* QE) + sum(p.ta :* PA :* QA) + _cge_vat(M, p, x) +
              EXR * sum(_cge_v(M, x, 58) :* p.pwm :* QM) - ab[1] + EXR * sum(_cge_v(M, x, 59) :* _cge_pwe(M, p, x) :* QE) -
              ab[2] + sum(_cge_v(M, x, 60) :* PA :* QA)
+    // carbon revenue (from version 0.53.0)
+    income = income + _cge_carbonrev(M, p, x)
     return(expend - income)
+}
+
+// Carbon revenue at a solution x (from version 0.53.0)
+real scalar _cge_carbonrev(struct cge_model scalar M, struct cge_par scalar p, real colvector x)
+{
+    if (!_cge_co2(M, p)) return(0)
+    return(p.cprice * _cge_vn(M, x, "CPI") * _cge_co2use(M, p, _cge_vn(M, x, "QINT"), _cge_vn(M, x, "QA"),
+           _cge_vn(M, x, "QH"), _cge_vn(M, x, "QG"), _cge_vn(M, x, "QINV"), _cge_vn(M, x, "QSHI"), 1))
+}
+
+// The emissions table of the report (from version 0.53.0; model_spec.md,
+// Section 64): CO2 equivalents by source and activity, each gas in its own
+// units, the carbon price, carbon revenue and the border levy paid abroad
+void _cge_co2_report(struct cge_model scalar M, struct cge_par scalar p, real colvector x,
+                     string matrix keys, real colvector val)
+{
+    real matrix QINT, QH, QINT0
+    real colvector QA, QG, QINV, QSHI, QE, proc, inter, use
+    real scalar EXR, CPI, g, a
+    QINT = _cge_vn(M, x, "QINT");  QA = _cge_vn(M, x, "QA");      QH = _cge_vn(M, x, "QH")
+    QG = _cge_vn(M, x, "QG");      QINV = _cge_vn(M, x, "QINV");  QSHI = _cge_vn(M, x, "QSHI")
+    QE = _cge_vn(M, x, "QE");      EXR = _cge_vn(M, x, "EXR");    CPI = _cge_vn(M, x, "CPI")
+    proc = p.eca :* QA
+    inter = QINT' * p.ecc
+    use = rowsum(QINT) + rowsum(QH) + QG + QINV + QSHI
+    _cge_radd(keys, val, "emissions", "co2e", "", sum(proc) + sum(inter) + p.ecc' * (rowsum(QH) + QG + QINV + QSHI))
+    _cge_radd(keys, val, "emissions", "co2e_process", "", sum(proc))
+    _cge_radd(keys, val, "emissions", "co2e_intermediate", "", sum(inter))
+    _cge_radd(keys, val, "emissions", "co2e_households", "", p.ecc' * rowsum(QH))
+    _cge_radd(keys, val, "emissions", "co2e_government", "", p.ecc' * QG)
+    _cge_radd(keys, val, "emissions", "co2e_other_final", "", p.ecc' * (QINV + QSHI))
+    for (g = 1; g <= rows(M.gases); g++) {
+        _cge_radd(keys, val, "emissions", "gas", M.gases[g], p.ecg[., g]' * use + p.eag[., g]' * QA)
+    }
+    QINT0 = _cge_vn(M, M.x0, "QINT")
+    for (a = 1; a <= M.n; a++) {
+        if (p.eca[a] == 0 & !any((p.ecc :!= 0) :& (QINT0[., a] :!= 0))) continue
+        _cge_radd(keys, val, "emissions", "co2e_activity", M.A[a], proc[a] + inter[a])
+    }
+    _cge_radd(keys, val, "emissions", "carbon_price", "", p.cprice * CPI)
+    _cge_radd(keys, val, "emissions", "carbon_revenue", "", _cge_carbonrev(M, p, x))
+    _cge_radd(keys, val, "emissions", "border_levy", "", sum(M.ce :* _cge_levy(M, p, EXR, CPI) :* QE))
 }
 
 // Premiums on imports and on exports paid to the rest of the world, in local
@@ -11864,6 +12195,8 @@ void _cge_measures(struct cge_model scalar M, struct cge_par scalar p, real colv
     // Premiums paid abroad change the value of trade (from version 0.4.4)
     ab = _cge_rents_abroad(M, p, x)
     gdpn = PH' * fin + PQ' * QER + PA' * home + EXR * (pwe' * QE) - ab[2] - EXR * (p.pwm' * QM) - ab[1]
+    // the border levy on exports is paid abroad (from version 0.53.0)
+    gdpn = gdpn - sum(M.ce :* _cge_levy(M, p, EXR, CPI) :* QE)
     gdpr = PH0' * fin + PQ0' * QER + PA0' * home + EXR0 * (p0.pwe' * QE) - EXR0 * (p0.pwm' * QM)
     _cge_radd(keys, val, "macro", "gdp_nominal", "", gdpn)
     _cge_radd(keys, val, "macro", "gdp_real", "", gdpr)
@@ -11898,6 +12231,11 @@ void _cge_measures(struct cge_model scalar M, struct cge_par scalar p, real colv
     _cge_radd(keys, val, "government", "tax_factor_use", "",
               sum(p.tf :* _cge_vn(M, x, "W") :* _cge_vn(M, x, "WFDIST") :* _cge_vn(M, x, "QF")))
     _cge_radd(keys, val, "government", "tax_factor_income", "", p.tfy' * _cge_vn(M, x, "YF"))
+    // carbon pricing (from version 0.53.0)
+    if (_cge_co2(M, M.p0)) {
+        _cge_radd(keys, val, "government", "tax_carbon", "", _cge_carbonrev(M, p, x))
+        _cge_co2_report(M, p, x, keys, val)
+    }
 
     // Public debt (model_spec.md, 12.3): stocks at the end of the period
     if (p0.debt == 1) {
@@ -12064,12 +12402,13 @@ void _cge_report_run(string scalar sims, string scalar tables, real scalar show,
     }
     else {
         _cge_report_rows(M, s, keys, base, vals, pct)
-        alltab = ("macro", "government", "debt", "institutions", "factors", "activities", "commodities", "health", "welfare",
-                  "variables", "items")
+        alltab = ("macro", "government", "debt", "institutions", "factors", "activities", "commodities", "health",
+                  "emissions", "welfare", "variables", "items")
         title = ("Macroeconomic aggregates", "Government", "Public debt", "Institutions", "Factors", "Activities",
-                 "Commodities", "Health", "Welfare (per cent of base consumption)", "Variables", "Report items")
-        tab = (tables == "" ? ("macro", "government", "debt", "institutions", "factors", "health", "welfare") :
-              (tables == "all" ? alltab[|1 \ 9|] : tokens(tables)))
+                 "Commodities", "Health", "Emissions and carbon pricing", "Welfare (per cent of base consumption)",
+                 "Variables", "Report items")
+        tab = (tables == "" ? ("macro", "government", "debt", "institutions", "factors", "health", "emissions", "welfare") :
+              (tables == "all" ? alltab[|1 \ 10|] : tokens(tables)))
         // the variables and items given (from version 0.37.0)
         if (tables == "" | tables == "all") {
             if (vars != "") tab = tab, "variables"
@@ -12294,6 +12633,14 @@ void _cge_param_list(struct cge_model scalar M, struct cge_par scalar p, string 
     _cge_padd(keys, val, "trdr", p.trdr, M.D, none);   _cge_padd(keys, val, "hc", p.hc, M.H, none)
     _cge_padd(keys, val, "trfr", p.trfr, M.F, none);   _cge_padd(keys, val, "tshi", p.tshi, M.F, none)
     _cge_padd(keys, val, "frow", _cge_frow(M, p), M.F, none)
+    // carbon pricing (from version 0.53.0)
+    if (_cge_co2(M, p)) {
+        _cge_padd(keys, val, "ecc", p.ecc, M.C, none);     _cge_padd(keys, val, "eca", p.eca, M.A, none)
+        _cge_padd(keys, val, "ccover", p.ccover, M.A, none); _cge_padd(keys, val, "bshare", p.bshare, M.C, none)
+        _cge_padd(keys, val, "beps", p.beps, M.C, none);   _cge_padd(keys, val, "gwp", p.gwp, M.gases, none)
+        _cge_padd(keys, val, "cprice", p.cprice, "", none);  _cge_padd(keys, val, "ccoverf", p.ccoverf, "", none)
+        _cge_padd(keys, val, "bprice", p.bprice, "", none);  _cge_padd(keys, val, "bcredit", p.bcredit, "", none)
+    }
     _cge_padd(keys, val, "af", p.af, M.F, none);       _cge_padd(keys, val, "etah", p.etah, M.F, none)
     _cge_padd(keys, val, "hold", p.hold, M.D, none)
     _cge_padd(keys, val, "inlf", p.inlf, M.F, none);   _cge_padd(keys, val, "qlf", p.qlf, M.F, none)
@@ -13751,7 +14098,7 @@ real scalar _cge_fs_sder(struct cge_model scalar M, struct cge_fs scalar FS, str
         // I5H) and the health services of the base (H2, H3)
         PQ = _cge_vn(M, x, "PQ")
         PA = _cge_vn(M, x, "PA")
-        PH = PQ :* (1 :+ p.tv :* _cge_vn(M, x, "TVADJ"))
+        PH = _cge_phf(M, p, PQ, p.tv :* _cge_vn(M, x, "TVADJ"), _cge_vn(M, x, "CPI"))
         g0 = p.gamma / sv
         gh0 = p.gammah / sv
         dSN = -(PH' * g0 + PA' * gh0)
@@ -15842,14 +16189,14 @@ void _cge_sens_calibrate(real scalar d)
     _cge_sens_values(G, d, va, q, t, a)
     // Options of the last calibration; models calibrated before version 0.3.1
     // stored ten of them, before 0.3.3 seventeen, before 0.3.4 twenty-one,
-    // before 0.5.1 twenty-five, before 0.5.2 twenty-seven and before 0.52.0
-    // twenty-eight
+    // before 0.5.1 twenty-five, before 0.5.2 twenty-seven, before 0.52.0
+    // twenty-eight and before 0.53.0 twenty-nine
     c = G.calargs
-    if (cols(c) < 29) c = c, J(1, 29 - cols(c), "")
+    if (cols(c) < 33) c = c, J(1, 33 - cols(c), "")
     _cge_calibrate(_cge_numlist(va), _cge_numlist(q), _cge_numlist(t), c[4], c[5], c[6],
                    (c[7] == "" & !anyof(G.vary, "a") ? "" : _cge_numlist(a)), c[8], c[9], c[10],
                    c[11], c[12], c[13], c[14], c[15], c[16], c[17], c[18], c[19], c[20], c[21],
-                   c[22], c[23], c[24], c[25], c[26], c[27], c[28], c[29])
+                   c[22], c[23], c[24], c[25], c[26], c[27], c[28], c[29], c[30], c[31], c[32], c[33])
     M = _cge_load()
     // Swaps (version 0.4.5) are kept
     M.swfix = Mold.swfix
@@ -21138,6 +21485,31 @@ void _cge_gams_data(struct cge_model scalar M, string scalar fn)
     _cge_gpar(fh, "eta", M.F, p.etah)
     // factor income paid abroad fixed in foreign currency (from version 0.52.0)
     _cge_gpar(fh, "frowin", M.F, _cge_frow(M, p))
+    // emissions accounts and carbon pricing (from version 0.53.0)
+    if (_cge_co2(M, p)) {
+        _cge_gpar(fh, "ecc", M.C, p.ecc)
+        _cge_gpar(fh, "eca", M.A, p.eca)
+        _cge_gpar(fh, "ccover", M.A, p.ccover)
+        _cge_gpar(fh, "bshare", M.C, p.bshare)
+        _cge_gpar(fh, "beps", M.C, p.beps)
+        _cge_gpar2(fh, "msh", M.A, M.C, p.msh)
+        _cge_gscalar(fh, "cprice", p.cprice)
+        _cge_gscalar(fh, "ccoverf", p.ccoverf)
+        _cge_gscalar(fh, "bprice", p.bprice)
+        _cge_gscalar(fh, "bcredit", p.bcredit)
+    }
+    else {
+        _cge_gpar(fh, "ecc", M.C, J(M.nC, 1, 0))
+        _cge_gpar(fh, "eca", M.A, J(M.n, 1, 0))
+        _cge_gpar(fh, "ccover", M.A, J(M.n, 1, 1))
+        _cge_gpar(fh, "bshare", M.C, J(M.nC, 1, 0))
+        _cge_gpar(fh, "beps", M.C, J(M.nC, 1, 0))
+        _cge_gpar2(fh, "msh", M.A, M.C, J(M.n, M.nC, 0))
+        _cge_gscalar(fh, "cprice", 0)
+        _cge_gscalar(fh, "ccoverf", 1)
+        _cge_gscalar(fh, "bprice", 0)
+        _cge_gscalar(fh, "bcredit", 0)
+    }
     // LES: income elasticities by commodity, Frisch parameters by household;
     // home goods take the elasticity of the activity's paired commodity
     les = (c[5] != "" | c[6] != "")
@@ -21196,7 +21568,8 @@ string matrix _cge_gams_params()
     return(("tm", "tm", "C") \ ("te", "te", "C") \ ("tq", "tq", "C") \ ("ta", "ta", "A") \
            ("tv", "tv", "C") \ ("kappa", "kappa", "A") \ ("pwm", "pwm", "C") \ ("pwe", "pwe", "C") \
            ("ad", "ad", "A") \ ("af", "af", "F") \ ("qg", "qgbar", "C") \ ("qinv", "qinvbar", "C") \
-           ("trdg", "trdg", "D") \ ("trdr", "trdr", "D") \ ("trfr", "trfr", "F") \ ("frow", "frowin", "F") \
+           ("trdg", "trdg", "D") \ ("trdr", "trdr", "D") \ ("trfr", "trfr", "F") \ ("frow", "frowin", "F") \ ("cprice", "cprice", "") \ ("ccover", "ccover", "A") \
+           ("ccoverf", "ccoverf", "") \ ("bprice", "bprice", "") \ ("bshare", "bshare", "C") \ ("bcredit", "bcredit", "") \
            ("trgr", "trgr", "") \
            ("trrg", "trrg", "") \ ("tshi", "tshi", "F") \ ("qshi", "qshibar", "C") \ ("trshi", "trshi", "") \
            ("trshir", "trshir", "") \ ("rd", "rd", "") \ ("rf", "rf", "") \ ("ddebt", "ddebt", "") \
@@ -34182,6 +34555,19 @@ void _cge_par_write(real scalar fh, struct cge_par scalar p, string scalar prefi
     _cge_io_put(fh, prefix + "tf", p.tf)
     _cge_io_put(fh, prefix + "tfy", p.tfy)
     _cge_io_put(fh, prefix + "frow", p.frow)
+    _cge_io_put(fh, prefix + "ecg", p.ecg)
+    _cge_io_put(fh, prefix + "eag", p.eag)
+    _cge_io_put(fh, prefix + "gwp", p.gwp)
+    _cge_io_put(fh, prefix + "ecc", p.ecc)
+    _cge_io_put(fh, prefix + "eca", p.eca)
+    _cge_io_put(fh, prefix + "ccover", p.ccover)
+    _cge_io_put(fh, prefix + "bshare", p.bshare)
+    _cge_io_put(fh, prefix + "beps", p.beps)
+    _cge_io_put(fh, prefix + "cprice", p.cprice)
+    _cge_io_put(fh, prefix + "ccoverf", p.ccoverf)
+    _cge_io_put(fh, prefix + "bprice", p.bprice)
+    _cge_io_put(fh, prefix + "bcredit", p.bcredit)
+    _cge_io_put(fh, prefix + "msh", p.msh)
     _cge_io_put(fh, prefix + "dvn", p.dvn)
     _cge_io_put(fh, prefix + "an", p.an)
     _cge_io_put(fh, prefix + "dce", p.dce)
@@ -34300,6 +34686,19 @@ real scalar _cge_par_member(struct cge_par scalar p, string scalar name, transmo
     else if (name == "tf") p.tf = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "tfy") p.tfy = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
     else if (name == "frow") p.frow = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "ecg") p.ecg = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
+    else if (name == "eag") p.eag = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
+    else if (name == "gwp") p.gwp = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "ecc") p.ecc = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "eca") p.eca = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "ccover") p.ccover = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "bshare") p.bshare = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "beps") p.beps = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "cprice") p.cprice = (rows(v) * cols(v) == 0 ? . : v)
+    else if (name == "ccoverf") p.ccoverf = (rows(v) * cols(v) == 0 ? . : v)
+    else if (name == "bprice") p.bprice = (rows(v) * cols(v) == 0 ? . : v)
+    else if (name == "bcredit") p.bcredit = (rows(v) * cols(v) == 0 ? . : v)
+    else if (name == "msh") p.msh = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "dvn") p.dvn = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "an") p.an = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "dce") p.dce = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
@@ -34322,6 +34721,7 @@ void _cge_model_write(real scalar fh, struct cge_model scalar M)
     real scalar k
     _cge_io_put(fh, "labels0", M.labels0)
     _cge_io_put(fh, "labels", M.labels)
+    _cge_io_put(fh, "gases", M.gases)
     _cge_io_put(fh, "S0", M.S0)
     _cge_io_put(fh, "S", M.S)
     _cge_io_put(fh, "rewritten", M.rewritten)
@@ -34497,6 +34897,7 @@ real scalar _cge_model_member(struct cge_model scalar M, string scalar name, tra
 {
     if (name == "labels0") M.labels0 = (rows(v) * cols(v) == 0 ? J(0, 1, "") : v)
     else if (name == "labels") M.labels = (rows(v) * cols(v) == 0 ? J(0, 1, "") : v)
+    else if (name == "gases") M.gases = (rows(v) * cols(v) == 0 ? J(0, 1, "") : v)
     else if (name == "S0") M.S0 = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "S") M.S = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "rewritten") M.rewritten = (rows(v) * cols(v) == 0 ? J(1, 0, .) : v)

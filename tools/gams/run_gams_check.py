@@ -128,6 +128,12 @@ def write_data(model, les: dict | None, path: Path, vat_credit=None, debt: dict 
     lines.append(param("eta", S["F"], p["eta_h"]))
     # factor income paid abroad fixed in foreign currency (version 0.52.0): none in the reference
     lines.append(param("frowin", S["F"], [0.0 for f in S["F"]]))
+    # emissions accounts and carbon pricing (version 0.53.0): none in the reference
+    for name, labels in (("ecc", S["C"]), ("eca", S["A"]), ("bshare", S["C"]), ("beps", S["C"])):
+        lines.append(param(name, labels, [0.0 for e in labels]))
+    lines.append(param("ccover", S["A"], [1.0 for e in S["A"]]))
+    lines += ["parameter msh(AC, AC) / /;", "scalar cprice / 0 /;", "scalar ccoverf / 1 /;",
+              "scalar bprice / 0 /;", "scalar bcredit / 0 /;"]
     if les:
         lines.append(param("incel", S["C"], [les["income_elasticities"][c] for c in S["C"]]))
         frisch = les["frisch"]

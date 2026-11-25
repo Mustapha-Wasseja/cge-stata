@@ -43,6 +43,9 @@ follows the IFPRI and PEP traditions:
   a share of income or fixed in foreign currency;
 - public finance: direct, sales, import, export, activity and factor taxes,
   VAT with input credits, revenue-neutral closures and public debt;
+- emissions accounts for several gases, a carbon price with exemptions and
+  revenue recycling, and a border carbon levy on exports with credit for
+  the domestic price;
 - factor markets: mobile, activity-specific or unemployed factors, a wage
   curve, a minimum wage, and factors in efficiency units;
 - health: a social health insurance fund, labour efficiency and working
@@ -160,7 +163,7 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
 
 ## Status
 
-The current version is 0.52.0. Every change, version by version, is listed
+The current version is 0.53.0. Every change, version by version, is listed
 in [CHANGELOG.md](CHANGELOG.md).
 
 | Milestone | Status |

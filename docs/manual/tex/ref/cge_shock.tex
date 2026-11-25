@@ -123,7 +123,14 @@ Name & Elements & Description\\
 \cmd{trdr} & households and enterprises & transfers from the rest of the world, $\V{trnsfr}_{d,row}$, in foreign currency\\
 \cmd{trfr} & factors & factor income from abroad, $\V{trnsfr}_{f,row}$, in foreign currency\\
 \cmd{frow} & factors & factor income paid abroad fixed in foreign currency, $\V{frow}_f$ (from version 0.52.0; \cmd{cge_calibrate, factorabroad()})\\
-\cmd{trgr} & no elements & transfers from the rest of the world to the government, $\V{trnsfr}_{gov,row}$, for example budget support, in foreign currency\\
+\cmd{trgr} & no elements & transfers from the rest of the world to the government, $\V{trnsfr}_{gov,row}$, for example budget support, in foreign currency\\[2pt]
+\multicolumn{3}{@{}l}{\textit{Carbon pricing (needs emissions accounts, \cmd{cge_calibrate, emissions()}; from version 0.53.0)}}\\
+\cmd{cprice} & no elements & carbon price per CO2 equivalent, in real terms\\
+\cmd{ccover} & activities & shares of the activities' emissions covered, one in the base\\
+\cmd{ccoverf} & no elements & share of final users' emissions covered, one in the base\\
+\cmd{bprice} & no elements & price of a border carbon levy on exports, per CO2 equivalent embodied, in foreign currency\\
+\cmd{bshare} & commodities & shares of exports the border levy applies to\\
+\cmd{bcredit} & no elements & share of the domestic carbon price credited against the levy\\[2pt]
 \cmd{trrg} & no elements & government transfers to the rest of the world, $\V{trnsfr}_{row,gov}$, in foreign currency\\[2pt]
 \multicolumn{3}{@{}l}{\textit{Health insurance fund (needs a fund, mapped with \cmd{cge_map, insurance()})}}\\
 \cmd{tshi} & factors & contribution rates on factor income, $\V{tshi}_f$\\

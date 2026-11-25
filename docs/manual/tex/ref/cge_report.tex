@@ -71,9 +71,9 @@ options may not be combined.
 
 \item[\optarg{tab}{les}{list}] lists the tables to display: \cmd{macro},
 \cmd{government}, \cmd{debt}, \cmd{institutions}, \cmd{factors},
-\cmd{activities}, \cmd{commodities}, \cmd{health} and \cmd{welfare}, or
-\cmd{all}. The default is \cmd{macro government debt institutions factors
-health welfare}. A table with no measures in the model, such as \cmd{debt} in
+\cmd{activities}, \cmd{commodities}, \cmd{health}, \cmd{emissions} and
+\cmd{welfare}, or \cmd{all}. The default is \cmd{macro government debt
+institutions factors health emissions welfare}. A table with no measures in the model, such as \cmd{debt} in
 a model without public debt, is not displayed. Every table is loaded and saved,
 whatever \opt{tab}{les()}.
 
@@ -143,6 +143,10 @@ head, and the efficiency of factors linked to health services; the share of
 working time lost to illness (per cent) and days worked; the death rate (per
 1,000) and the population index; the revenue and the volume of purchases of
 the health insurance fund\\
+\cmd{emissions} & with emissions accounts (from version 0.53.0): CO2
+equivalents in total, from processes, intermediate input, households,
+government and other final users, and by activity; each gas in its own units;
+the carbon price, carbon revenue and the border levy paid abroad\\
 \cmd{welfare} & equivalent and compensating variations of each household, in
 per cent of base consumption\\
 \end{cgetable}

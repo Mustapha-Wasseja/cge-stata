@@ -70,6 +70,11 @@ cge_calibrate, sigmava(0.8) sigmaq(`r(values)') sigmat(2)
 \optarg{exporto}{nly}{namelist} & commodities whose domestic output is all exported\\
 \optarg{exportd}{emand}{spec} & elasticities of export demand\\
 \optarg{factora}{broad}{spec} & factor income paid abroad: a share of factor income, fixed in foreign currency or a mix\\
+\optgroup{Emissions and carbon pricing}
+\optarg{emis}{sions}{matname} & emissions by source (commodity or activity) and gas\\
+\optarg{}{gwp}{spec} & weights of the gases in CO2 equivalents\\
+\optarg{emb}{odied}{direct\textbar total} & CO2 equivalents embodied in exports, for a border levy\\
+\optarg{border}{share}{spec} & shares of exports that markets with a border levy buy\\
 \optgroup{Labour market}
 \optarg{unemp}{loyment}{spec} & base unemployment rates by factor\\
 \optarg{wagec}{urve}{spec} & wage-curve elasticities by factor\\
@@ -238,6 +243,31 @@ standard model; or a weight between 0 and 1, the part of the payments that
 moves with factor income. Give one setting for every factor or
 \argu{factor}\cmd{:}\argu{setting} pairs, for example
 \cmd{factorabroad(fcap:foreign flabn:0.5)}.
+\end{optdesc}
+
+\cgesubsec{Emissions and carbon pricing}
+
+\begin{optdesc}
+\item[\optarg{emis}{sions}{matname}] (from version 0.53.0) gives emissions
+accounts (\secref{sec:carbon}): a Stata matrix with one column per gas, named
+by the gas, and one row per source, named by a commodity, whose domestic use
+emits, or an activity, whose output emits (process emissions). Any unit may
+be used. The carbon price and the border levy are then parameters of
+\manref{cge_shock}, zero in the base.
+
+\item[\optarg{}{gwp}{spec}] gives the weights of the gases in CO2
+equivalents, as \argu{gas}\cmd{:}\argu{weight} pairs, for example
+\cmd{gwp(ch4:28 n2o:265)}; a gas not given has weight one.
+
+\item[\optarg{emb}{odied}{direct\textbar total}] chooses the CO2 equivalents
+embodied in a unit of exports: those of producing it (\cmd{direct}, the
+default) or, with \cmd{total}, also those of its inputs at the same
+intensities.
+
+\item[\optarg{border}{share}{spec}] gives the shares of each commodity's
+exports bought by markets with a border carbon levy, as
+\argu{commodity}\cmd{:}\argu{share} pairs or one share for every commodity
+exported from domestic output.
 \end{optdesc}
 
 \cgesubsec{Labour market}

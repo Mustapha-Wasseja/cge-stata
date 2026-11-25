@@ -240,7 +240,7 @@ quietly import excel using "`xl'.xlsx", sheet("accounts") firstrow allstring cle
 assert role == "government dirtax saltax" if account == "gov"
 assert role == "activities" & pair == "com" + substr(account, 4, .) if substr(account, 1, 4) == "act_"
 quietly import excel using "`xl'.xlsx", sheet("roles") firstrow allstring clear
-assert _N == 27
+assert _N == 28
 restore
 cge_map using "`xl'.xlsx"
 cge_calibrate, sigmava(0.8) sigmaq(2) sigmat(2)

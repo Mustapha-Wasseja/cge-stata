@@ -1,4 +1,4 @@
-*! cge_template.ado  v0.6.4  2026-10-22
+*! cge_template.ado  v0.53.0  2026-11-25
 *! cge-stata: write a template that maps SAM accounts to model roles and
 *! groups them for aggregation (docs/sam_tools.md, Section 3)
 *!
@@ -45,7 +45,7 @@ end
 * The valid entries of the role column, for the roles sheet
 program define _cge_roles_data
     drop _all
-    set obs 27
+    set obs 28
     generate str16 role = ""
     generate str90 meaning = ""
     local k = 0
@@ -72,7 +72,7 @@ program define _cge_roles_data
         "domesticmargins|a margin account paid per unit of domestic sales" ///
         "importmargins|a margin account paid per unit of imports" ///
         "exportmargins|a margin account paid per unit of exports" ///
-        "splitmargins|a margin account whose margins are split between domestic sales and imports at one rate per unit" ///
+        "splitmargins|a margin account whose margins are split among domestic sales, imports and exports" ///
         "factortax|an account of taxes on the use of a factor; the pair column names the factor" ///
         "factorincometax|the account of taxes on factor income" ///
         "(blank)|no role: allowed only for an account without flows" ///

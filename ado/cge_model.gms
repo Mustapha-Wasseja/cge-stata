@@ -437,18 +437,26 @@ equations EP1(AC), EP2(AC), EP3(AC), EP4(AC), EP5(AC), EP6(AC), EP7(AC), EP8, EP
      EI1(AC), EI2(AC, AC), EI3(AC), EI4(AC), EI5(AC, AC), EI5H(AC, AC), EI6(AC), EI7(AC), EI8, EI9, EI10(AC), EI11(AC),
      EI12, EI13(AC), EI14, EL1(AC), EL2(AC), ES1(AC), ES2(AC), ES3, ES4, ES5;
 
+* Carbon pricing (from version 0.53.0; model_spec.md, Section 64): the price
+* final users pay, with the carbon cost of the final users covered, and the
+* share of a commodity's producers that pay the domestic carbon price
+$macro PHC(zz) (PQ(zz) * (1 + tv(zz) * TVADJ) + ccoverf * cprice * CPI * ecc(zz))
+$macro KCOV(zz) sum(AP$msh(AP, zz), msh(AP, zz) * ccover(AP))
+
 * 5.1 Prices
 EP1(C)$(CM(C) and not XRP('P1', C, '0'))..  PM(C) =e= pwm(C) * (1 + tm(C) * TMADJ + RM(C)) * EXR + sum(CP$ici(CP, C), PQ(CP) * ici(CP, C)) + XADV('P1', C, '0')$XADS('P1', C, '0');
 EP2(C)$(CE(C) and not XRP('P2', C, '0'))..  PE(C) =e= (PWEV(C)$CED(C) + pwe(C)$(not CED(C))) * (1 - te(C) - RE(C)) * EXR
-                          - sum(CP$ice(CP, C), PQ(CP) * ice(CP, C)) + XADV('P2', C, '0')$XADS('P2', C, '0');
+                          - sum(CP$ice(CP, C), PQ(CP) * ice(CP, C))
+                          - bshare(C) * beps(C) * (bprice * EXR - bcredit * cprice * CPI * KCOV(C)) + XADV('P2', C, '0')$XADS('P2', C, '0');
 EP3(C)$(CQ(C) and not XRP('P3', C, '0'))..  PQ(C) * (1 - tq(C) * TQADJ) * QQ(C) =e=
                 ((PD(C) + sum(CP$icd(CP, C), PQ(CP) * icd(CP, C))) * QD(C))$CDO(C) + (PM(C) * QM(C))$CM(C)
                 + sum(CP$CT(CP), PQ(CP) * icm(CP, C)) * QQ(C) + XADV('P3', C, '0')$XADS('P3', C, '0');
 EP4(C)$(CX(C) and not XRP('P4', C, '0'))..  PX(C) * QX(C) =e= (PD(C) * QD(C))$CDO(C) + (PE(C) * QE(C))$CE(C) + XADV('P4', C, '0')$XADS('P4', C, '0');
 EP5(A)$(not XRP('P5', A, '0'))..        PA(A) =e= sum(C$theta(A, C), theta(A, C) * (PXAC(A, C)$XAC(A, C) + PX(C)$(not XAC(A, C)))) + XADV('P5', A, '0')$XADS('P5', A, '0');
-EP6(A)$(not XRP('P6', A, '0'))..        PINTA(A) =e= sum(C$ica(C, A), PQ(C) * (1 + tv(C) * TVADJ * (1 - kappa(A))) * ica(C, A)) + XADV('P6', A, '0')$XADS('P6', A, '0');
-EP7(A)..        PA(A) * (1 - ta(A) - RA(A)) * QA(A) =e= PVA(A) * QVA(A) + PINTA(A) * QINTA(A) + XADV('P7', A, '0')$XADS('P7', A, '0');
-EP8..           CPI =e= sum(C$cwts(C), cwts(C) * PQ(C) * (1 + tv(C) * TVADJ)) + XADV('P8', '0', '0')$XADS('P8', '0', '0');
+EP6(A)$(not XRP('P6', A, '0'))..        PINTA(A) =e= sum(C$ica(C, A), PQ(C) * (1 + tv(C) * TVADJ * (1 - kappa(A))) * ica(C, A))
+                         + ccover(A) * cprice * CPI * sum(C$ica(C, A), ica(C, A) * ecc(C)) + XADV('P6', A, '0')$XADS('P6', A, '0');
+EP7(A)..        PA(A) * (1 - ta(A) - RA(A)) * QA(A) =e= PVA(A) * QVA(A) + PINTA(A) * QINTA(A) + ccover(A) * cprice * CPI * eca(A) * QA(A) + XADV('P7', A, '0')$XADS('P7', A, '0');
+EP8..           CPI =e= sum(C$cwts(C), cwts(C) * PHC(C)) + XADV('P8', '0', '0')$XADS('P8', '0', '0');
 EP9..           DPI =e= sum(C$dwts(C), dwts(C) * PD(C)) + XADV('P9', '0', '0')$XADS('P9', '0', '0');
 
 * 5.2 Production; factors in efficiency units af * EFF * QF
@@ -485,10 +493,10 @@ EN2C(NST, A)$(NNA(NST, A) and not CDV(A) and not XRP('N2', NST, A))..
     PNA(NST, A) =e= PVA(A) * QVA(A) / TOPSUM(A) * dvn(NST, A) * QNA(NST, A)**(-rva(A) - 1) + XADV('N2', NST, A)$XADS('N2', NST, A);
 EN2D(NST, A)$(NNA(NST, A) and CDV(A) and not XRP('N2', NST, A))..  PNA(NST, A) * QNA(NST, A) =e= dvn(NST, A) * PVA(A) * QVA(A) + XADV('N2', NST, A)$XADS('N2', NST, A);
 EN3C(NST, C, A)$(NSTF(NST, C) and NE(C, A) and not CDN(NST) and not XRP('N3', C, A))..
-    PQ(C) * (1 + tv(C) * TVADJ * (1 - kappa(A))) =e= PNA(NST, A) * QNA(NST, A) / NSUM(NST, A)
+    PQ(C) * (1 + tv(C) * TVADJ * (1 - kappa(A))) + ccover(A) * cprice * CPI * ecc(C) =e= PNA(NST, A) * QNA(NST, A) / NSUM(NST, A)
         * dce(C, A) * QINT(C, A)**(-rhn(NST) - 1) + XADV('N3', C, A)$XADS('N3', C, A);
 EN3D(NST, C, A)$(NSTF(NST, C) and NE(C, A) and CDN(NST) and not XRP('N3', C, A))..
-    PQ(C) * (1 + tv(C) * TVADJ * (1 - kappa(A))) * QINT(C, A) =e= dce(C, A) * PNA(NST, A) * QNA(NST, A) + XADV('N3', C, A)$XADS('N3', C, A);
+    (PQ(C) * (1 + tv(C) * TVADJ * (1 - kappa(A))) + ccover(A) * cprice * CPI * ecc(C)) * QINT(C, A) =e= dce(C, A) * PNA(NST, A) * QNA(NST, A) + XADV('N3', C, A)$XADS('N3', C, A);
 EQ5(C, A)$(ica(C, A) and not XRP('Q5', C, A))..  QINT(C, A) =e= ica(C, A) * QINTA(A) + XADV('Q5', C, A)$XADS('Q5', C, A);
 EQ6(C)$(CX(C) and not CAC(C) and not XRP('Q6', C, '0'))..  QX(C) =e= sum(A$theta(A, C), theta(A, C) * (QA(A) - sum(H$betah(A, H), QHA(A, H)))) + XADV('Q6', C, '0')$XADS('Q6', C, '0');
 * 17.3 Output from several activities: commodity output (EQ6A, EQ6D), each
@@ -530,12 +538,12 @@ EI3(D)$(not XRP('I3', D, '0'))..  YI(D) =e= sum(F, YIF(D, F)) + sum(DP$shii(D, D
                     + trdg(D) * CPI + trdr(D) * EXR + hold(D) * rd * ddebt + RENTTO(D) + XADV('I3', D, '0')$XADS('I3', D, '0');
 EI4(H)$(not XRP('I4', H, '0'))..  EH(H) =e= hc(H) * (1 - MPS(H)) * (1 - TINS(H)) * YI(H) + XADV('I4', H, '0')$XADS('I4', H, '0');
 EI5(C, H)$(beta(C, H) and not XRP('I5', C, H))..
-    PQ(C) * (1 + tv(C) * TVADJ) * QH(C, H) =e= PQ(C) * (1 + tv(C) * TVADJ) * gamma(C, H)
-        + beta(C, H) * (EH(H) - sum(CP$gamma(CP, H), PQ(CP) * (1 + tv(CP) * TVADJ) * gamma(CP, H))
+    PHC(C) * QH(C, H) =e= PHC(C) * gamma(C, H)
+        + beta(C, H) * (EH(H) - sum(CP$gamma(CP, H), PHC(CP) * gamma(CP, H))
                         - sum(AP$gammah(AP, H), PA(AP) * gammah(AP, H))) + XADV('I5', C, H)$XADS('I5', C, H);
 EI5H(A, H)$(betah(A, H) and not XRP('I5H', A, H))..
     PA(A) * QHA(A, H) =e= PA(A) * gammah(A, H)
-        + betah(A, H) * (EH(H) - sum(CP$gamma(CP, H), PQ(CP) * (1 + tv(CP) * TVADJ) * gamma(CP, H))
+        + betah(A, H) * (EH(H) - sum(CP$gamma(CP, H), PHC(CP) * gamma(CP, H))
                          - sum(AP$gammah(AP, H), PA(AP) * gammah(AP, H))) + XADV('I5H', A, H)$XADS('I5H', A, H);
 EI6(C)$(not XRP('I6', C, '0'))..  QINV(C) =e= qinvbar(C) * IADJ + XADV('I6', C, '0')$XADS('I6', C, '0');
 EI7(C)$(not XRP('I7', C, '0'))..  QG(C) =e= qgbar(C) * GADJ + XADV('I7', C, '0')$XADS('I7', C, '0');
@@ -546,14 +554,17 @@ EI8..     YG =e= sum(D, TINS(D) * YI(D)) + sum(C, tq(C) * TQADJ * PQ(C) * QQ(C))
                  + TVADJ * sum(C$tv(C), tv(C) * PQ(C) * (sum(H$beta(C, H), QH(C, H)) + QG(C) + QINV(C)
                        + QSHI(C)$qshibar(C) + sum(A$QIX(C, A), (1 - kappa(A)) * QINT(C, A))))
                  + sum((GOVS, F), YIF(GOVS, F)) + trgr * EXR + trgg * CPI + sum(GOVS, RENTTO(GOVS))
-                 + sum((F, A)$FA(F, A), tf(F, A) * W(F) * WFDIST(F, A) * QF(F, A)) + sum(F, tfy(F) * YF(F)) + XADV('I8', '0', '0')$XADS('I8', '0', '0');
-EI9..     EG =e= sum(C, PQ(C) * (1 + tv(C) * TVADJ) * QG(C)) + (sum(D, trdg(D)) + trgg + trshi) * CPI
+                 + sum((F, A)$FA(F, A), tf(F, A) * W(F) * WFDIST(F, A) * QF(F, A)) + sum(F, tfy(F) * YF(F))
+                 + cprice * CPI * (sum(A, ccover(A) * (sum(C$QIX(C, A), ecc(C) * QINT(C, A)) + eca(A) * QA(A)))
+                       + ccoverf * sum(C, ecc(C) * (sum(H$beta(C, H), QH(C, H)) + QG(C) + QINV(C) + QSHI(C)$qshibar(C))))
+                 + XADV('I8', '0', '0')$XADS('I8', '0', '0');
+EI9..     EG =e= sum(C, PHC(C) * QG(C)) + (sum(D, trdg(D)) + trgg + trshi) * CPI
                  + trrg * EXR + rd * ddebt + rf * fdebt * EXR + XADV('I9', '0', '0')$XADS('I9', '0', '0');
 EI10(D)$(not XRP('I10', D, '0')).. TINS(D) =e= tins0(D) * TINSADJ + XADV('I10', D, '0')$XADS('I10', D, '0');
 EI11(D)$(not XRP('I11', D, '0')).. MPS(D) =e= mps0(D) * MPSADJ + XADV('I11', D, '0')$XADS('I11', D, '0');
 EI12$(fund and not XRP('I12', '0', '0'))..  YSHI =e= sum((SHIS, F), YIF(SHIS, F)) + trshi * CPI + trshir * EXR + XADV('I12', '0', '0')$XADS('I12', '0', '0');
 EI13(C)$(qshibar(C) and not XRP('I13', C, '0'))..  QSHI(C) =e= qshibar(C) * SHIADJ + XADV('I13', C, '0')$XADS('I13', C, '0');
-EI14$(fund and not XRP('I14', '0', '0'))..  sum(C$qshibar(C), PQ(C) * (1 + tv(C) * TVADJ) * QSHI(C)) =e= (1 - sshi) * YSHI + XADV('I14', '0', '0')$XADS('I14', '0', '0');
+EI14$(fund and not XRP('I14', '0', '0'))..  sum(C$qshibar(C), PHC(C) * QSHI(C)) =e= (1 - sshi) * YSHI + XADV('I14', '0', '0')$XADS('I14', '0', '0');
 
 * 14 Labour-market regimes: wage curve (L1) and smoothed minimum wage (L2);
 * each is inert unless the closure fixes its slack
@@ -569,12 +580,13 @@ ES2(C)$CQ(C)..  QQ(C) =e= sum(A$QIX(C, A), QINT(C, A)) + sum(H$beta(C, H), QH(C,
 ES3..     sum(C$CM(C), pwm(C) * QM(C)) + (sum((ROWS, F), YIF(ROWS, F))
               + sum(D, shir(D) * (1 - MPS(D)) * (1 - TINS(D)) * YI(D)) + sum(ROWS, RENTTO(ROWS))) / EXR
           + trrg + rf * fdebt
+          + sum(C$(CE(C) and bshare(C)), bshare(C) * beps(C) * (bprice - bcredit * cprice * CPI * KCOV(C) / EXR) * QE(C))
           =e= sum(C$CE(C), (PWEV(C)$CED(C) + pwe(C)$(not CED(C))) * QE(C)) + sum(C$CR(C), PQ(C) * QER(C)) / EXR
               + sum(D, trdr(D))
               + sum(F, trfr(F)) + trgr + trshir + FSAV + XADV('S3', '0', '0')$XADS('S3', '0', '0');
 ES4$(not XRP('S4', '0', '0'))..     YG =e= EG + GSAV + XADV('S4', '0', '0')$XADS('S4', '0', '0');
 ES5..     sum(D, MPS(D) * (1 - TINS(D)) * YI(D)) + GSAV + sshi * YSHI + EXR * FSAV
-          =e= sum(C, PQ(C) * (1 + tv(C) * TVADJ) * QINV(C)) + WALRAS + XADV('S5', '0', '0')$XADS('S5', '0', '0');
+          =e= sum(C, PHC(C) * QINV(C)) + WALRAS + XADV('S5', '0', '0')$XADS('S5', '0', '0');
 
 * User variables and equations (from version 0.6.1, model_spec.md, Section
 * 19), written by cge_gams

@@ -58,7 +58,7 @@ program define cge_report, rclass
             }
             quietly levelsof table, local(tabs) clean
             * Sheets in the order of the report
-            foreach t in macro government debt institutions factors activities commodities health welfare variables items groups {
+            foreach t in macro government debt institutions factors activities commodities health emissions welfare variables items groups {
                 if strpos(" `tabs' ", " `t' ") == 0 continue
                 quietly export excel table measure element base v* p* if table == "`t'" ///
                     using `"`file'"', sheet("`t'") sheetreplace firstrow(varlabels)

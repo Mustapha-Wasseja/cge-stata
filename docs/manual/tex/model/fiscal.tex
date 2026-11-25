@@ -110,3 +110,76 @@ is net foreign borrowing plus a valuation change,
 $\V{DF}_{t-1}\,(\V{EXR}_t - \V{EXR}_{t-1})$. Neither default risk nor a link
 from debt to interest rates is modelled; the rates are exogenous and can be
 changed by shocks.
+
+\section{Emissions and carbon pricing}\label{sec:carbon}
+
+From version 0.53.0, \manref{cge_calibrate}, option \cmd{emissions()}, gives
+the model emissions accounts: a matrix of emissions by source and gas. A
+source is a commodity, whose emissions arise from its domestic use, or an
+activity, whose process emissions arise from its output. With $E_{cg}$ and
+$E_{ag}$ the emissions of gas $g$ given for commodity $c$ and activity $a$,
+the coefficients are
+\begin{equation*}
+\V{ecg}_{cg} = \frac{E_{cg}}{\sum_a \V{QINT}^0_{ca} + \sum_h \V{QH}^0_{ch} + \overline{\V{qg}}_c + \overline{\V{qinv}}_c + \overline{\V{qshi}}_c},
+\qquad
+\V{eag}_{ag} = \frac{E_{ag}}{\V{QA}^0_a},
+\end{equation*}
+and, with the weights $\V{gwp}_g$ of \cmd{gwp()}, the CO2 equivalents per
+unit are $\V{ecc}_c = \sum_g \V{gwp}_g\,\V{ecg}_{cg}$ and
+$\V{eca}_a = \sum_g \V{gwp}_g\,\V{eag}_{ag}$. Exports and re-exports are not
+used at home and do not emit.
+
+\paragraph{The carbon price.} A carbon price $\V{cprice}$ per CO2 equivalent,
+in real terms, is charged on the share $\V{ccover}_a$ of each activity's
+emissions and the share $\V{ccoverf}$ of final users' emissions (both one by
+default). With $\tau = \V{cprice}\cdot\V{CPI}$:
+\begin{itemize}
+\item final users (households, government, investment and the health insurance
+fund) pay $\V{PH}_c = \V{PQ}_c\,(1 + \V{tv}_c) + \V{ccoverf}\,\tau\,\V{ecc}_c$,
+which enters their demand, the CPI \eqref{eq:P8} and government spending;
+\item the price of intermediate input \eqref{eq:P6} gains
+$\V{ccover}_a\,\tau \sum_c \V{ica}_{ca}\,\V{ecc}_c$, and the price of a
+commodity in a nest of value added, for activity $a$,
+$\V{ccover}_a\,\tau\,\V{ecc}_c$, so that a nest of capital and energy lets
+activities substitute away from emitting inputs;
+\item process emissions add $\V{ccover}_a\,\tau\,\V{eca}_a\,\V{QA}_a$ to the
+costs in the activity price equation \eqref{eq:P7};
+\item government revenue \eqref{eq:I8} gains
+\begin{equation*}
+\begin{split}
+&\tau\Bigl[\sum_a \V{ccover}_a \Bigl(\sum_c \V{ecc}_c\,\V{QINT}_{ca} + \V{eca}_a\,\V{QA}_a\Bigr)\\
+&\qquad + \V{ccoverf} \sum_c \V{ecc}_c \Bigl(\sum_h \V{QH}_{ch} + \V{QG}_c + \V{QINV}_c + \V{QSHI}_c\Bigr)\Bigr].
+\end{split}
+\end{equation*}
+\end{itemize}
+The revenue is recycled through the fiscal closure
+(section~\ref{sec:replacement}): to the government's savings by default, or,
+with government savings fixed, through lower direct, sales, import or VAT
+rates or more government consumption.
+
+\paragraph{A border levy on exports.} A market that charges a border carbon
+levy, at a price $\V{bprice}$ per CO2 equivalent in foreign currency, takes
+the share $\V{bshare}_c$ of the exports of commodity $c$. Each unit exported
+embodies $\V{beps}_c$ CO2 equivalents: the emissions of producing it,
+$\sum_a (\V{MAKE}^0_{ac} / \V{QX}^0_c)(\sum_{c'} \V{ecc}_{c'}\,\V{QINT}^0_{c'a}
++ \V{eca}_a\,\V{QA}^0_a) / \V{QA}^0_a$ (\cmd{embodied(direct)}), or with the
+emissions of its inputs at the same intensities, by the Leontief inverse
+(\cmd{embodied(total)}). The levy, which a share $\V{bcredit}$ of the domestic
+carbon price paid by the producers reduces, is
+\begin{equation*}
+\V{levy}_c = \V{bshare}_c\,\V{beps}_c\,\bigl(\V{bprice}\cdot\V{EXR}
+- \V{bcredit}\,\tau \textstyle\sum_a \frac{\V{MAKE}^0_{ac}}{\V{QX}^0_c}\,\V{ccover}_a\bigr)
+\end{equation*}
+per unit exported: exporters receive $\V{PE}_c$ less the levy \eqref{eq:P2},
+and the levy, paid abroad, enters the balance of payments \eqref{eq:S3}. A
+domestic carbon price credited in full against the levy keeps at home the
+revenue that would otherwise go abroad. The levy is linear in the domestic
+price: a credit larger than the levy would be a subsidy, which a credit share
+below one or a lower domestic price avoids.
+
+\paragraph{Reporting and checks.} The report table \cmd{emissions}
+(\manref{cge_report}) gives CO2 equivalents by source and by activity, each
+gas, the carbon price, carbon revenue and the levy; the government table has
+the carbon price's revenue. The GDP identity counts carbon revenue as income
+and the levy as paid abroad. The equations are those of the GAMS program
+written by \manref{cge_gams}, with which they agree.

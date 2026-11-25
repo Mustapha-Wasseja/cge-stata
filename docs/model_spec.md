@@ -4287,6 +4287,67 @@ pass; errors for the invalid options. Exported to GAMS 54 with the Malawi SAM,
 split margins and mixed payments abroad, GAMS (PATH) agrees within 4.5e-10 in
 the base and 2.5e-11 in a scenario (tools/gams/export_check.do, case `ifpri`).
 
+## 64. Emissions accounts, carbon pricing and a border levy on exports (from version 0.53.0)
+
+**Emissions accounts.** `cge_calibrate, emissions(E)` reads a Stata matrix of
+emissions with one column per gas and one row per source: a commodity, whose
+domestic use emits (intermediate input, household and government
+consumption, investment and the health insurance fund's purchases, in
+proportion to the quantities), or an activity, whose output emits (process
+emissions). The coefficients are ecg(c, g) = E(c, g) / use0(c) and
+eag(a, g) = E(a, g) / QA0(a); `gwp()` weights the gases (1 by default), and
+ecc = ecg gwp, eca = eag gwp are CO2 equivalents per unit. Exports and
+re-exports do not emit. The gases are kept in M.gases.
+
+**The carbon price.** cprice, in real terms (tau = cprice CPI), covers the
+share ccover(a) of each activity's emissions and ccoverf of final users'.
+
+- PH(c) = PQ(c) (1 + tv(c)) + ccoverf tau ecc(c) for final users, in I5,
+  I5H (through supernumerary spending), P8, I9, I14 and S5;
+- P6: PINTA(a) gains ccover(a) tau sum_c ica(c, a) ecc(c);
+- N3: the price of a commodity in a nest of activity a gains
+  ccover(a) tau ecc(c);
+- P7: costs gain ccover(a) tau eca(a) QA(a);
+- I8: revenue gains tau [sum_a ccover(a) (sum_c ecc(c) QINT(c, a) +
+  eca(a) QA(a)) + ccoverf sum_c ecc(c) (sum_h QH(c, h) + QG(c) + QINV(c) +
+  QSHI(c))].
+
+**The border levy.** levy(c) = bshare(c) beps(c) (bprice EXR - bcredit tau
+kcov(c)), with kcov(c) = sum_a msh(a, c) ccover(a) and msh(a, c) =
+MAKE0(a, c) / QX0(c); P2 subtracts it from the export price and S3 adds
+sum_c levy(c) QE(c) / EXR to payments abroad. beps(c) = sum_a msh(a, c) ea(a),
+ea(a) = (sum_c ecc(c) QINT0(c, a) + eca(a) QA0(a)) / QA0(a) (`direct`), or
+beps = (I - A')^-1 (msh' ea) with A(c, c') = sum_a (QINT0(c, a) / QA0(a))
+msh(a, c') (`total`). `bordershare()` gives bshare, zero by default and only
+for commodities exported from domestic output.
+
+**Implementation.** _cge_phf gives PH; _cge_levy the levy; _cge_co2use the
+emissions covered or all. The pattern adds CPI to P2, P6, I5, I5H, I14 and
+N3 whenever the model has emissions accounts, whatever the price; the exact
+Jacobian (_cge_jtrip), the rows of _cge_dense (P8 CPI; I8 CPI, QA, QINT, QH,
+QG, QINV, QSHI; I9 and S5 CPI; S3 QE, CPI, EXR) and _cge_dense2 (P7) have the
+new terms; the reduced system keeps PE, PINTA, QINT, QH and QSHI. The GDP
+identity counts carbon revenue as income and subtracts the levy from exports;
+nest purchases include their carbon cost. Shockable parameters: cprice,
+ccover, ccoverf, bprice, bshare, bcredit (459 without emissions accounts;
+shares between 0 and 1). The calibration options are calargs 30 to 33. GAMS:
+the data file has ecc, eca, ccover, bshare, beps, msh and the scalars, and
+the program the macros PHC and KCOV in EP2, EP6, EP7, EP8, EN3C, EN3D, EI5,
+EI5H, EI8, EI9, EI14, ES3 and ES5.
+
+**Tests.** `tests/test_carbon.do`: base emissions equal those given, by gas
+and in CO2 equivalents; total embodied above direct; exact Jacobian against
+differences with a carbon price and a levy; revenue equals the price times
+covered emissions; exempting every user gives the base; recycling with fixed
+government savings; process emissions priced agree within 1e-9 (6.8e-13) with
+the equivalent activity tax at the solution's price; a levy whose credit
+cancels it changes nothing, and without the credit lowers exports; nests of
+value added lower intermediate emissions; save and use; errors. GAMS 54
+(PATH) agrees within 2.1e-11 for the Malawi SAM with gases, exemptions, a
+credited levy on total embodied emissions and revenue recycling, and 1.7e-13
+for the nests of the synthetic SAM (tools/gams/export_check.do, cases
+`carbon` and `carbonnest`).
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

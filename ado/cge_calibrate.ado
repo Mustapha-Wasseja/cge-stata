@@ -1,4 +1,4 @@
-*! cge_calibrate.ado  v0.52.0  2026-11-25
+*! cge_calibrate.ado  v0.53.0  2026-11-25
 *! cge-stata: calibrate the model to the mapped SAM
 *! Computes base values and parameters and checks benchmark replication
 *!
@@ -17,9 +17,11 @@ program define cge_calibrate, rclass
         FOReignborrowing(string) EXPORTOnly(namelist) EXPORTDemand(string)      ///
         UNEMPloyment(string) WAGECurve(string) MINWage(string) SMOOTHing(string)        ///
         SICKDays(string) SICKElas(string) MORTality(string) MORTElas(string)           ///
-        NESTs(string) SIGMANest(string) SIGMAAC(string) FACTORAbroad(string)]
+        NESTs(string) SIGMANest(string) SIGMAAC(string) FACTORAbroad(string)               ///
+        EMISsions(name) GWP(string) EMBodied(string) BORDERshare(string)]
 
     if "`fquantities'" != "" confirm matrix `fquantities'
+    if "`emissions'" != "" confirm matrix `emissions'
 
     _cge_load
     mata: _cge_calibrate("`sigmava'", "`sigmaq'", "`sigmat'", "`fquantities'", ///
@@ -30,6 +32,7 @@ program define cge_calibrate, rclass
         strtrim(st_local("wagecurve")), strtrim(st_local("minwage")), strtrim(st_local("smoothing")), ///
         strtrim(st_local("sickdays")), strtrim(st_local("sickelas")), strtrim(st_local("mortality")),  ///
         strtrim(st_local("mortelas")), strtrim(st_local("nests")), strtrim(st_local("sigmanest")),     ///
-        strtrim(st_local("sigmaac")), strtrim(st_local("factorabroad")))
+        strtrim(st_local("sigmaac")), strtrim(st_local("factorabroad")), "`emissions'",          ///
+        strtrim(st_local("gwp")), strtrim(strlower(st_local("embodied"))), strtrim(st_local("bordershare")))
     return add
 end
