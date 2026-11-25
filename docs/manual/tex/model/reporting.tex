@@ -96,3 +96,28 @@ time lost to illness, the death rate) change by $x - x^0$ percentage points;
 other measures by $100\,(x - x^0)/|x^0|$ per cent, so that a fall is negative
 even when the base is negative, as for a government deficit. A change from a
 base of zero is missing.
+
+\section{A document of the model}\label{sec:document}
+
+A simulation is only as credible as what can be checked about it: the data,
+the assumptions and the shocks. From version 0.57.0, \manref{cge_report},
+option \cmd{document()}, writes a document of the model in memory, in Markdown
+or HTML, with every value read from the model rather than retyped:
+\begin{itemize}
+\item the SAM: its accounts as read and after the layout rewrites, its total
+and balance, and the internal accounts \manref{cge_map} adds (taxes paid to the
+government, margins split by market);
+\item the roles of the accounts;
+\item the calibration: every elasticity, the demand system, the other options
+of \manref{cge_calibrate} as given, and emissions accounts;
+\item the closure and any swaps;
+\item for each simulation selected: its closure, whether it converged, its
+iterations and residual, and its shocks, that is, every parameter element and
+fixed variable that differs from the base, with both values;
+\item the macroeconomic, emissions and welfare results, as
+\manref{cge_report} gives them;
+\item the checks: benchmark replication, and for each solution its residual,
+Walras's law and the GDP identity.
+\end{itemize}
+The document records what was run, so that a reader can repeat it, and the
+sources of the SAM and the elasticities can be added to it.

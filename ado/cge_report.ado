@@ -1,4 +1,4 @@
-*! cge_report.ado  v0.37.0  2026-10-30
+*! cge_report.ado  v0.57.0  2026-11-25
 *! cge-stata: standard report tables for one or more simulations
 *! Macroeconomic aggregates, government, institutions, factors, activities,
 *! commodities, health and welfare (model_spec.md, Section 9); the variables,
@@ -10,7 +10,8 @@
 
 program define cge_report, rclass
     version 13.0
-    syntax [, SIMs(string) RUN(name) TABles(string) CLEAR SAVing(string) NODisplay VARiables(string) ITEMs(string)]
+    syntax [, SIMs(string) RUN(name) TABles(string) CLEAR SAVing(string) NODisplay VARiables(string) ITEMs(string) ///
+        DOCument(string)]
 
     _cge_load
     if "`run'" != "" {
@@ -33,7 +34,21 @@ program define cge_report, rclass
             exit 198
         }
     }
+    * a document of the model (from version 0.57.0)
+    if `"`document'"' != "" {
+        gettoken dfile rest : document, parse(",")
+        local dfile = trim(`"`dfile'"')
+        gettoken comma rest : rest, parse(",")
+        local dreplace = (trim(`"`rest'"') == "replace")
+        if trim(`"`rest'"') != "" & !`dreplace' {
+            display as error "document(): only the option replace is allowed"
+            exit 198
+        }
+        mata: _cge_document(`"`dfile'"', "`sims'", `dreplace')
+        local docfile `"`dfile'"'
+    }
     local show = ("`nodisplay'" == "")
+    if `"`document'"' != "" & "`clear'" == "" & `"`file'"' == "" local show = 0
     if "`clear'" != "" {
         drop _all
         mata: _cge_report_run("`sims'", "`tables'", `show', "long", st_local("variables"), st_local("items"))

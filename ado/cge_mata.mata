@@ -313,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.56.0")
+    return("0.57.0")
 }
 
 // =====================================================================
@@ -11845,6 +11845,290 @@ real scalar _cge_gdpgap(struct cge_model scalar M, struct cge_par scalar p, real
     // carbon revenue (from version 0.53.0)
     income = income + _cge_carbonrev(M, p, x)
     return(expend - income)
+}
+
+// =====================================================================
+// A document of the model (from version 0.57.0; model_spec.md, Section 68)
+// =====================================================================
+
+// Blocks of a document: kind (h1, h2, p, table), text, and for tables the
+// header and cells, rendered as Markdown or HTML
+struct cge_doc {
+    string colvector kind, text
+    pointer(string matrix) colvector cells
+}
+
+void _cge_doc_add(struct cge_doc scalar D, string scalar kind, string scalar text, | string matrix cells)
+{
+    string matrix C
+    D.kind = D.kind \ kind
+    D.text = D.text \ text
+    // a copy of its own for each block
+    if (args() < 4) C = J(0, 0, "")
+    else C = cells
+    D.cells = D.cells \ &C
+}
+
+string scalar _cge_doc_esc(string scalar s)
+{
+    return(subinstr(subinstr(subinstr(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
+}
+
+string scalar _cge_doc_num(real scalar v)
+{
+    string scalar s
+    if (v >= .) return("")
+    if (v == 0) return("0")
+    if (abs(v) >= 1e6 | abs(v) < 1e-3) {
+        s = strtrim(sprintf("%12.4g", v))
+        // with a leading zero (Stata writes .5)
+        if (substr(s, 1, 1) == ".") s = "0" + s
+        else if (substr(s, 1, 2) == "-.") s = "-0" + substr(s, 2, .)
+        return(s)
+    }
+    return(strtrim(sprintf("%14.4f", v)))
+}
+
+void _cge_doc_write(struct cge_doc scalar D, string scalar fn, real scalar html)
+{
+    real scalar fh, k, i, j
+    string matrix C
+    string scalar line, title
+    if (fileexists(fn)) unlink(fn)
+    fh = fopen(fn, "w")
+    title = (rows(D.text) ? D.text[1] : "Model")
+    if (html) {
+        fput(fh, "<!DOCTYPE html>")
+        fput(fh, "<html><head><meta charset=" + char(34) + "utf-8" + char(34) + "><title>" + _cge_doc_esc(title) + "</title>")
+        fput(fh, "<style>body{font-family:Calibri,Arial,sans-serif;max-width:60em;margin:2em auto;padding:0 1em}" +
+                 "table{border-collapse:collapse;margin:0.5em 0 1em}th,td{border:1px solid #ccc;padding:2px 8px;text-align:left}" +
+                 "th{background:#eee}td.n{text-align:right}</style></head><body>")
+    }
+    for (k = 1; k <= rows(D.kind); k++) {
+        if (D.kind[k] == "h1") fput(fh, html ? "<h1>" + _cge_doc_esc(D.text[k]) + "</h1>" : "# " + D.text[k] + char(10))
+        else if (D.kind[k] == "h2") fput(fh, html ? "<h2>" + _cge_doc_esc(D.text[k]) + "</h2>" : char(10) + "## " + D.text[k] + char(10))
+        else if (D.kind[k] == "p") fput(fh, html ? "<p>" + _cge_doc_esc(D.text[k]) + "</p>" : D.text[k] + char(10))
+        else if (D.kind[k] == "table") {
+            C = *D.cells[k]
+            if (rows(C) < 2) continue
+            if (html) {
+                fput(fh, "<table>")
+                line = "<tr>"
+                for (j = 1; j <= cols(C); j++) line = line + "<th>" + _cge_doc_esc(C[1, j]) + "</th>"
+                fput(fh, line + "</tr>")
+                for (i = 2; i <= rows(C); i++) {
+                    line = "<tr>"
+                    for (j = 1; j <= cols(C); j++) {
+                        line = line + (strtoreal(C[i, j]) < . ? "<td class=" + char(34) + "n" + char(34) + ">" : "<td>") +
+                               _cge_doc_esc(C[i, j]) + "</td>"
+                    }
+                    fput(fh, line + "</tr>")
+                }
+                fput(fh, "</table>")
+            }
+            else {
+                fput(fh, "| " + invtokens(C[1, .], " | ") + " |")
+                // numbers right-aligned, text left-aligned
+                line = "|"
+                for (j = 1; j <= cols(C); j++) {
+                    line = line + (all((strtoreal(C[|2, j \ rows(C), j|]) :< .) :| (C[|2, j \ rows(C), j|] :== "")) ?
+                                   " ---: |" : " --- |")
+                }
+                fput(fh, line)
+                for (i = 2; i <= rows(C); i++) fput(fh, "| " + invtokens(subinstr(C[i, .], "|", "/"), " | ") + " |")
+                fput(fh, "")
+            }
+        }
+    }
+    if (html) fput(fh, "</body></html>")
+    fclose(fh)
+}
+
+// A list of account labels, or a dash
+string scalar _cge_doc_list(string colvector L)
+{
+    return(rows(L) ? invtokens(L', ", ") : "-")
+}
+
+void _cge_document(string scalar fn, string scalar sims, real scalar replace)
+{
+    struct cge_model scalar M
+    struct cge_doc scalar D
+    struct cge_par scalar p
+    string matrix T, P, keys
+    string rowvector opts
+    string colvector lab, idl
+    string scalar ext, s
+    real colvector sl, base, pos, sel
+    real matrix v0, v1, ch
+    real matrix vals, pct
+    real scalar html, k, i, j, n, tol, co2, ns, nr
+
+    M = _cge_load()
+    _cge_need(M, "calibrated")
+    if (_cge_sa(M)) _cge_fail("document(): a standalone model has no SAM to document; its listing is cge_listing", 198)
+    ext = strlower(pathsuffix(fn))
+    if (!anyof((".md", ".html", ".htm", ".txt"), ext)) _cge_fail("document(): give a file ending in .md, .html or .txt", 198)
+    html = anyof((".html", ".htm"), ext)
+    if (fileexists(fn) & !replace) _cge_fail("document(): file " + fn + " already exists; use document(" + fn + ", replace)", 602)
+    sl = (rows(M.simname) ? _cge_sim_list(M, sims) : J(0, 1, .))
+    ns = rows(sl)
+    D.kind = D.text = J(0, 1, "")
+    D.cells = J(0, 1, NULL)
+
+    _cge_doc_add(D, "h1", "Model documentation")
+    _cge_doc_add(D, "p", "Written by cge-stata " + _cge_version() + " on " + c("current_date") + " at " + c("current_time") +
+                 ". Every value below is read from the model in memory.")
+
+    // The SAM
+    _cge_doc_add(D, "h2", "The social accounting matrix")
+    _cge_doc_add(D, "p", sprintf("%f accounts as read, %f after the layout rewrites of cge_map; total %s; largest row-column imbalance %s.",
+                 rows(M.labels0), rows(M.labels), _cge_doc_num(sum(M.S0)),
+                 _cge_doc_num(max(abs(rowsum(M.S) - colsum(M.S)')))))
+    if (rows(M.labels) > rows(M.labels0)) {
+        _cge_doc_add(D, "p", "Internal accounts added by cge_map: " + _cge_doc_list(M.labels[|rows(M.labels0) + 1 \ rows(M.labels)|]) + ".")
+    }
+
+    // Roles
+    _cge_doc_add(D, "h2", "Roles of the accounts")
+    T = ("Role", "Accounts")
+    T = T \ ("activities", _cge_doc_list(M.A)) \ ("commodities", _cge_doc_list(M.C)) \ ("factors", _cge_doc_list(M.F)) \
+        ("households", _cge_doc_list(M.H)) \ ("enterprises", _cge_doc_list(M.E))
+    T = T \ ("government", M.labels[M.igov]) \ ("savings-investment", M.labels[M.isav]) \ ("rest of the world", M.labels[M.irow])
+    if (M.idirtax) T = T \ ("direct tax", M.labels[M.idirtax])
+    if (M.isaltax) T = T \ ("sales tax", M.labels[M.isaltax])
+    if (M.iimptax) T = T \ ("import tax", M.labels[M.iimptax])
+    if (M.iexptax) T = T \ ("export tax", M.labels[M.iexptax])
+    if (M.iacttax) T = T \ ("activity tax", M.labels[M.iacttax])
+    if (M.ivattax > 0 & M.ivattax < .) T = T \ ("VAT", M.labels[M.ivattax])
+    if (rows(M.iT)) {
+        if (rows(M.tmkt) != rows(M.iT)) M.tmkt = J(rows(M.iT), 1, 0)
+        for (k = 0; k <= 3; k++) {
+            sel = select(M.iT, M.tmkt :== k)
+            if (rows(sel)) T = T \ (("margins per unit of composite supply", "margins on domestic sales", "margins on imports",
+                                     "margins on exports")[k + 1], _cge_doc_list(M.labels[sel]))
+        }
+    }
+    if (rows(M.istocks)) T = T \ ("stock changes, merged into savings-investment", _cge_doc_list(M.labels[M.istocks]))
+    if (M.ishi) T = T \ ("health insurance fund", M.labels[M.ishi])
+    _cge_doc_add(D, "table", "", T)
+
+    // Calibration
+    p = M.p0
+    _cge_doc_add(D, "h2", "Calibration")
+    T = ("Elasticity", "Element", "Value")
+    for (k = 1; k <= M.n; k++) T = T \ ("value added (sigmava)", M.A[k], _cge_doc_num(p.sva[k]))
+    for (k = 1; k <= M.nC; k++) {
+        if (M.cm[k] & M.cdo[k]) T = T \ ("Armington (sigmaq)", M.C[k], _cge_doc_num(p.sq[k]))
+    }
+    for (k = 1; k <= M.nC; k++) {
+        if (M.ce[k]) T = T \ ("CET (sigmat)", M.C[k], _cge_doc_num(p.st[k]))
+    }
+    if (rows(p.sa)) for (k = 1; k <= M.n; k++) if (p.sa[k] != 0) T = T \ ("top nest (sigmaa)", M.A[k], _cge_doc_num(p.sa[k]))
+    _cge_doc_add(D, "table", "", T)
+    opts = ("sigmava", "sigmaq", "sigmat", "fquantities", "incelas", "frisch", "sigmaa", "healthcom", "healthfac", "healthelas",
+            "vatcredit", "debt", "interest", "debtholders", "foreignborrowing", "exportonly", "exportdemand", "unemployment",
+            "wagecurve", "minwage", "smoothing", "sickdays", "sickelas", "mortality", "mortelas", "nests", "sigmanest", "sigmaac",
+            "factorabroad", "emissions", "gwp", "embodied", "bordershare")
+    s = ""
+    for (k = 4; k <= min((cols(M.calargs), cols(opts))); k++) {
+        if (M.calargs[k] != "") s = s + (s == "" ? "" : "; ") + opts[k] + "(" + M.calargs[k] + ")"
+    }
+    _cge_doc_add(D, "p", "Household demand: " + (M.calargs[5] != "" | M.calargs[6] != "" ? "linear expenditure system" : "Cobb-Douglas") +
+                 ". Other options of cge_calibrate: " + (s == "" ? "none" : s) + ".")
+    co2 = _cge_co2(M, p)
+    if (co2) {
+        _cge_doc_add(D, "p", sprintf("Emissions accounts: gases %s; %s CO2 equivalents in the base.", _cge_doc_list(M.gases),
+                     _cge_doc_num(_cge_co2use(M, p, _cge_vn(M, M.x0, "QINT"), _cge_vn(M, M.x0, "QA"), _cge_vn(M, M.x0, "QH"),
+                     _cge_vn(M, M.x0, "QG"), _cge_vn(M, M.x0, "QINV"), _cge_vn(M, M.x0, "QSHI"), 0))))
+    }
+
+    // Closure
+    _cge_doc_add(D, "h2", "Closure")
+    _cge_doc_add(D, "p", "Current closure: " + _cge_closure_text(M) + ".")
+    if (rows(M.swfix)) {
+        s = ""
+        for (k = 1; k <= rows(M.swfix); k++) s = s + (k > 1 ? ", " : "") + _cge_poslabel(M, M.swfix[k]) + " fixed for " + _cge_poslabel(M, M.swfree[k])
+        _cge_doc_add(D, "p", "Swaps: " + s + ".")
+    }
+
+    // Simulations: their shocks and how they were solved
+    P = _cge_gams_params()
+    if (ns) _cge_doc_add(D, "h2", "Simulations")
+    for (j = 1; j <= ns; j++) {
+        i = sl[j]
+        _cge_doc_add(D, "p", "Simulation " + M.simname[i] + ": closure " + (rows(M.simclosure) >= i ? M.simclosure[i] : "") +
+                     sprintf("; %s in %f iteration(s), largest scaled residual %s.",
+                     (rows(M.simconv) >= i ? (M.simconv[i] ? "converged" : "did not converge") : ""),
+                     (rows(M.simiter) >= i ? M.simiter[i] : .), (rows(M.simres) >= i ? _cge_doc_num(M.simres[i]) : "")))
+        T = ("Parameter", "Element", "Base", "Simulation")
+        for (k = 1; k <= rows(P); k++) {
+            v0 = _cge_par_get(M.p0, P[k, 1])
+            v1 = _cge_par_get(M.simp[i], P[k, 1])
+            // as columns, element by element
+            if (rows(v0) * cols(v0) == 0 | rows(v0) * cols(v0) != rows(v1) * cols(v1)) continue
+            v0 = colshape(v0, 1)
+            v1 = colshape(v1, 1)
+            ch = colshape(selectindex(abs(v1 - v0) :> 1e-12 :* rowmax((J(rows(v0), 1, 1), abs(v0)))), 1)
+            if (rows(ch) == 0) continue
+            lab = J(rows(v0), 1, "")
+            if (P[k, 3] != "") lab = _cge_gams_setlabels(M, P[k, 3])
+            for (n = 1; n <= min((rows(ch), 200)); n++) {
+                // (Mata evaluates both branches of ?:)
+                s = ""
+                if (rows(lab) >= ch[n]) s = lab[ch[n]]
+                T = T \ (P[k, 1], s, _cge_doc_num(v0[ch[n]]), _cge_doc_num(v1[ch[n]]))
+            }
+        }
+        // fixed variables away from the base
+        tol = 1e-12
+        pos = selectindex(M.fixed :& M.exists :& (abs(M.simx[., i] - M.x0) :> tol :* rowmax((J(rows(M.x0), 1, 1), abs(M.x0)))))
+        for (n = 1; n <= min((rows(pos), 200)); n++) {
+            T = T \ (_cge_poslabel(M, pos[n]), "(fixed variable)", _cge_doc_num(M.x0[pos[n]]), _cge_doc_num(M.simx[pos[n], i]))
+        }
+        if (rows(T) > 1) _cge_doc_add(D, "table", "", T)
+        else _cge_doc_add(D, "p", "No parameter or fixed variable differs from the base.")
+    }
+
+    // Results
+    if (ns) {
+        _cge_report_rows(M, sl, keys, base, vals, pct)
+        _cge_doc_add(D, "h2", "Results")
+        _cge_doc_add(D, "p", "Per cent changes from the base (welfare: per cent of base consumption; rates: points), as cge_report gives them.")
+        for (k = 1; k <= 3; k++) {
+            s = ("macro", "emissions", "welfare")[k]
+            sel = selectindex(keys[., 1] :== s)
+            if (rows(sel) == 0) continue
+            T = ("Measure", "Element", "Base") , M.simname[sl]'
+            for (n = 1; n <= rows(sel); n++) {
+                T = T \ (keys[sel[n], 2], keys[sel[n], 3], _cge_doc_num(base[sel[n]]), _cge_doc_numrow(pct[sel[n], .]))
+            }
+            _cge_doc_add(D, "p", ("Macroeconomic aggregates", "Emissions and carbon pricing", "Welfare")[k] + ":")
+            _cge_doc_add(D, "table", "", T)
+        }
+        // checks
+        T = ("Simulation", "Solution residual", "Walras's law", "GDP identity")
+        for (j = 1; j <= ns; j++) {
+            i = sl[j]
+            T = T \ (M.simname[i], (rows(M.simres) >= i ? _cge_doc_num(M.simres[i]) : ""),
+                     _cge_doc_num(abs(M.simx[M.voff[42] + 1, i])), _cge_doc_num(abs(_cge_gdpgap(M, M.simp[i], M.simx[., i]))))
+        }
+        _cge_doc_add(D, "h2", "Checks")
+        _cge_doc_add(D, "p", "Benchmark replication: largest scaled residual " + _cge_doc_num(_cge_maxres_part(M, M.p0, M.x0, 0)) + ".")
+        _cge_doc_add(D, "table", "", T)
+    }
+    _cge_doc_write(D, fn, html)
+    st_global("r(document)", fn)
+    printf("{txt}Document of the model written to {res}%s\n", fn)
+}
+
+string rowvector _cge_doc_numrow(real rowvector v)
+{
+    string rowvector s
+    real scalar j
+    s = J(1, cols(v), "")
+    for (j = 1; j <= cols(v); j++) s[j] = _cge_doc_num(v[j])
+    return(s)
 }
 
 // Carbon revenue at a solution x (from version 0.53.0)

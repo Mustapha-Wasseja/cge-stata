@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.53.0  25nov2026}{...}
+{* *! version 0.57.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 19 21 2}{...}
@@ -11,7 +11,8 @@
 
 {p 8 12 2}
 {cmd:cge_report} [{cmd:,} {opt sim:s(names)} {opt run(name)} {opt tab:les(list)} {opt var:iables(names)}
-{opt item:s(items)} {opt clear} {opt sav:ing(filename[, replace])} {opt nod:isplay}]
+{opt item:s(items)} {opt clear} {opt sav:ing(filename[, replace])} {opt nod:isplay}
+{opt doc:ument(filename[, replace])}]
 
 
 {title:Description}
@@ -122,6 +123,20 @@ simulation; any other file is saved as a Stata dataset in the format of
 {opt nodisplay} suppresses the tables.
 
 
+{phang}
+{opt document(filename[, replace])} (from version 0.57.0; Reference Manual, {it:A document of the model})
+writes a document of the model and of the simulations selected, read from the
+model in memory: the SAM and the roles of its accounts, including the internal
+accounts of {helpb cge_map}; the elasticities and the other options of
+{helpb cge_calibrate}, emissions accounts and the closure; for each simulation,
+its closure, how it was solved and its shocks, the parameters and fixed
+variables that differ from the base; the macroeconomic, emissions and welfare
+results; and the checks of each solution. A file ending in {cmd:.md} or
+{cmd:.txt} is Markdown, one ending in {cmd:.html} a web page that opens in a
+browser and copies into a word processor. The report is not displayed unless
+{opt clear} or {opt saving()} is also given.
+
+
 {title:Examples}
 
 {pstd}Setup: two simulations of the SYNTHETIC SAM of {helpb cge_synthetic}{p_end}
@@ -188,6 +203,11 @@ simulation; any other file is saved as a Stata dataset in the format of
 {phang2}{cmd:. cge_model roles, groups(h) goods(c) prices(P) consumption(Q) income(Y)}{p_end}
 
 {phang2}{cmd:. cge_report, items(revenue = sum(c, P(c) * X(c)))}{p_end}
+
+
+{pstd}A document of the model and its simulations (from version 0.57.0){p_end}
+
+{phang2}{cmd:. cge_report, sims(_all) document(model.html, replace)}{p_end}
 
 
 {title:Stored results}

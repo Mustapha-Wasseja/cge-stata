@@ -5,6 +5,17 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.57.0
+
+Version 0.57.0 writes a document of the model. `cge_report, document()`
+records, in Markdown or HTML and read from the model in memory, the SAM and
+the roles of its accounts, the calibration settings and elasticities,
+emissions accounts, the closure, each simulation's shocks (every parameter and
+fixed variable changed from the base), its results and the checks of its
+solution, so that what was run can be read and repeated. The tests are in
+`test_document.do`, and section 68 of the specification describes the
+document.
+
 ## 0.56.0
 
 Version 0.56.0 adds checks of a simulation to `cge_check`: path independence

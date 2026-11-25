@@ -4439,6 +4439,32 @@ trip exact); nests with emissions and a carbon price with `all`; a stored
 solution changed by 1 per cent fails the path and round-trip checks (1e-2);
 another closure skips the path checks; errors.
 
+## 68. A document of the model (from version 0.57.0)
+
+`cge_report, document(file[, replace])`: _cge_document builds blocks (struct
+cge_doc: kind h1, h2, p or table, text, cells) and _cge_doc_write renders them
+as Markdown (.md, .txt; numeric columns right-aligned) or HTML (.html, .htm;
+escaped, with a small style sheet). Contents: the version, date and time; the
+SAM (accounts as read and after rewrites, total, largest imbalance of M.S,
+internal accounts); the roles (activities to margin accounts by market,
+stocks, fund); the calibration (sigmava by activity, sigmaq for commodities
+with imports and domestic sales, sigmat for exports from domestic output,
+sigmaa where not zero; demand; the other non-empty calibration options by
+name, calargs 4 to 33; emissions); the closure and swaps; for each simulation
+of sims() its closure, convergence, iterations and residual, the elements of
+the parameters of _cge_gams_params that differ from the base (relative 1e-12)
+and the fixed variables that differ (up to 200 rows each); the macro,
+emissions and welfare rows of _cge_report_rows; benchmark replication and,
+per simulation, residual, WALRAS and the GDP gap. Numbers with 4 decimals, or
+4 significant digits below 1e-3 or from 1e6. Errors: a standalone model (198),
+another extension (198), an existing file without replace (602).
+
+**Tests.** `tests/test_document.do`: the Malawi SAM with split margins,
+emissions, payments abroad and two simulations; the Markdown has the
+sections, the internal accounts, the emissions, the calibration option, the
+shocks with base and simulation values, the closure, and real GDP as
+cge_report gives it; the HTML has its tables; errors.
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

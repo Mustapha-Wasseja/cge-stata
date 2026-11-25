@@ -54,6 +54,7 @@ cge_report, items(absorption = sum(c, PQ(c) * QQ(c))) variables(QA)
 \optgroup{Data}
 \opt{}{clear} & replace the data in memory with the report\\
 \optarg{sav}{ing}{filename\textup{[\texttt{, replace}]}} & save the report as a Stata dataset or an Excel workbook\\
+\optarg{doc}{ument}{filename\textup{[\texttt{, replace}]}} & write a document of the model, in Markdown or HTML\\
 \optgroup{Reporting}
 \opt{nod}{isplay} & do not display the tables\\
 \end{opttable}
@@ -98,6 +99,12 @@ file to be overwritten. A file ending in \cmd{.xlsx} or \cmd{.xls} is written
 as an Excel workbook, with one sheet per table, one row per measure, and the
 base followed by a value and a percentage change for each simulation; any
 other file is saved as a Stata dataset in the format of \opt{}{clear}.
+
+\item[\optarg{doc}{ument}{filename\textup{[\texttt{, replace}]}}] (from
+version 0.57.0) writes a document of the model and of the simulations
+selected (\secref{sec:document}), in Markdown (\texttt{.md}, \texttt{.txt}) or
+HTML (\texttt{.html}). The report is not displayed unless \opt{}{clear} or
+\opt{sav}{ing()} is also given.
 
 \item[\opt{nod}{isplay}] suppresses the tables.
 \end{optdesc}
