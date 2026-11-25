@@ -49,7 +49,9 @@ cge_sensitivity, scenario(tariff_cut) draws(200) saving(sens, replace) nodisplay
 \optarg{}{seed}{\#} & random-number seed; default \texttt{12345}\\
 \optgroup{Draws}
 \optarg{spr}{ead}{\#} & factors drawn between $1-\#$ and $1+\#$; default \texttt{0.5}\\
-\optarg{dist}{ribution}{name} & \cmd{uniform} or \cmd{triangular}; default \cmd{uniform}\\
+\optarg{dist}{ribution}{name} & \cmd{uniform}, \cmd{triangular} or \cmd{normal}; default \cmd{uniform}\\
+\optarg{des}{ign}{name} & \cmd{random}, \cmd{lhs} (Latin hypercube) or \cmd{quadrature}; default \cmd{random}\\
+\opt{imp}{ortance} & report the importance of each type of factor for each result\\
 \opt{}{common} & one factor for each type of elasticity, applied to every sector\\
 \optarg{var}{y}{list} & elasticities to vary: \cmd{va}, \cmd{q}, \cmd{t}, \cmd{a}; default \cmd{va q t}; or the parameters of a standalone model\\
 \optarg{cal}{ibrate}{program} & program that sets the parameters depending on those drawn (standalone models)\\
@@ -86,7 +88,18 @@ that every drawn elasticity keeps its sign.
 \item[\optarg{dist}{ribution}{name}] draws the factors from a
 \cmd{uniform} distribution on that range, the default, or from a symmetric
 \cmd{triangular} distribution on the same range, which puts more weight near
-the central values.
+the central values, or (from version 0.54.0) from a \cmd{normal} distribution
+with mean one and standard deviation $\#/2$, truncated below at 0.05.
+
+\item[\optarg{des}{ign}{name}] (from version 0.54.0) chooses the design of the
+draws (\secref{sec:sens-design}): \cmd{random}, the default; \cmd{lhs}, a Latin
+hypercube; or \cmd{quadrature}, Stroud's degree-3 rule, whose $2k$ points for
+the $k$ factors varied replace \opt{draw}{s()}.
+
+\item[\opt{imp}{ortance}] (from version 0.54.0) reports, for each result, the
+shares of its variance explained by each type of factor and the $R^2$ of the
+regression behind them (\secref{sec:sens-design}); with \opt{}{clear} or
+\opt{sav}{ing()}, rows of table \cmd{importance}.
 
 \item[\opt{}{common}] draws one factor for each type of elasticity and each
 draw, applied to every sector, so that the elasticities of a type move

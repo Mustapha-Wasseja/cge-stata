@@ -313,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.53.0")
+    return("0.54.0")
 }
 
 // =====================================================================
@@ -16061,6 +16061,10 @@ struct cge_sens {
     string rowvector spar
     real colvector   spos, scen
     real matrix      sfac
+    // the design of the draws (from version 0.54.0): random, lhs or
+    // quadrature, and whether to report the importance of each factor type
+    string scalar    design
+    real scalar      imp
 }
 
 // A pointer to a copy of a parameter structure
@@ -16102,21 +16106,126 @@ real matrix _cge_sens_factors(real scalar n, real scalar draws, real scalar s, s
     return(u)
 }
 
+// Standardised points of Stroud's degree-3 rule for k independent symmetric
+// factors (from version 0.54.0): 2k points of equal weight whose means are
+// zero, covariances the identity and third moments zero, so that the mean and
+// variance of a result linear or quadratic in the factors are exact (Stroud
+// 1957; DeVuyst and Preckel 1997)
+real matrix _cge_stroud(real scalar k)
+{
+    real matrix Z
+    real scalar i, r
+    Z = J(k, 2 * k, 0)
+    for (i = 1; i <= 2 * k; i++) {
+        for (r = 1; r <= floor(k / 2); r++) {
+            Z[2 * r - 1, i] = sqrt(2) * cos((2 * r - 1) * i * pi() / k)
+            Z[2 * r, i] = sqrt(2) * sin((2 * r - 1) * i * pi() / k)
+        }
+        if (mod(k, 2) == 1) Z[k, i] = (-1)^i
+    }
+    return(Z)
+}
+
+// Deviations from one of the factors at probabilities P (from version
+// 0.54.0): uniform on [-s, s], symmetric triangular on [-s, s], or normal
+// with standard deviation s / 2, at least -0.95
+real matrix _cge_sens_inv(real matrix P, real scalar s, string scalar dist)
+{
+    real matrix d
+    if (dist == "triangular") return(s :* ((P :< 0.5) :* (sqrt(2 :* P) :- 1) + (P :>= 0.5) :* (1 :- sqrt(2 :* (1 :- P)))))
+    if (dist == "normal") {
+        d = s / 2 :* invnormal(P)
+        return(d :* (d :> -0.95) - 0.95 :* (d :<= -0.95))
+    }
+    return(s :* (2 :* P :- 1))
+}
+
+// The standard deviation of the factors of a distribution of spread s
+real scalar _cge_sens_sd(real scalar s, string scalar dist)
+{
+    if (dist == "triangular") return(s / sqrt(6))
+    if (dist == "normal") return(s / 2)
+    return(s / sqrt(3))
+}
+
+// Factors of every group of elements, stacked, one column per draw (from
+// version 0.54.0): n holds the sizes of the groups; with common one factor per
+// group. Latin hypercube: each factor's draws fall one in each of D
+// equal-probability strata, in random order; quadrature: Stroud's points,
+// scaled by the distribution's standard deviation, D = 2k for k factors.
+real matrix _cge_sens_design(real colvector n, real scalar draws, real scalar s, string scalar dist,
+                             real scalar common, string scalar design)
+{
+    real colvector m
+    real matrix U, F
+    real scalar k, j, g, r, D
+    // with common, one factor for each group with elements
+    m = (common ? (n :> 0) : n)
+    k = sum(m)
+    if (design == "quadrature") {
+        U = _cge_sens_sd(s, dist) :* _cge_stroud(k)
+        if (dist == "normal") U = U :* (U :> -0.95) - 0.95 :* (U :<= -0.95)
+    }
+    else {
+        D = draws
+        U = J(k, D, .)
+        for (j = 1; j <= k; j++) U[j, .] = ((jumble((1::D))' :- 1) :+ runiform(1, D)) :/ D
+        U = _cge_sens_inv(U, s, dist)
+    }
+    F = J(0, cols(U), .)
+    r = 0
+    for (g = 1; g <= rows(n); g++) {
+        if (common) {
+            if (n[g]) {
+                F = F \ (J(n[g], 1, 1) * U[r + 1, .])
+                r = r + 1
+            }
+        }
+        else {
+            if (n[g]) F = F \ U[|r + 1, 1 \ r + n[g], cols(U)|]
+            r = r + n[g]
+        }
+    }
+    return(1 :+ F)
+}
+
+// With common, the first row of each type's block applies to all its elements
+real matrix _cge_sens_common(real matrix F, string rowvector v, real scalar n, real scalar nC, real scalar D)
+{
+    real matrix G
+    real scalar k, g, m
+    G = F
+    k = 0
+    for (g = 1; g <= 4; g++) {
+        if (!anyof(v, ("va", "q", "t", "a")[g])) continue
+        m = (g == 1 | g == 4 ? n : nC)
+        G[|k + 1, 1 \ k + m, D|] = J(m, 1, 1) * F[k + 1, .]
+        k = k + m
+    }
+    return(G)
+}
+
 void _cge_sens_init(real scalar draws, real scalar seed, real scalar spread, string scalar dist,
                     string scalar vary, real scalar common, | string scalar keep, string scalar vars,
-                    string scalar items)
+                    string scalar items, string scalar design, real scalar imp)
 {
     struct cge_model scalar M
     struct cge_sens scalar G
     string rowvector v
     real scalar k
+    real matrix F
+    real colvector sz
 
     M = _cge_load()
     _cge_need(M, "sam")
     _cge_need(M, "calibrated")
     if (cols(M.calargs) < 10) _cge_fail("calibrate the model again: this model does not record its calibration", 459)
     if (spread < 0 | spread >= 1) _cge_fail("spread() must be at least 0 and less than 1", 198)
-    if (dist != "uniform" & dist != "triangular") _cge_fail("distribution() must be uniform or triangular", 198)
+    if (!anyof(("uniform", "triangular", "normal"), dist)) _cge_fail("distribution() must be uniform, triangular or normal", 198)
+    if (args() < 10) design = ""
+    if (args() < 11) imp = 0
+    if (design == "") design = "random"
+    if (!anyof(("random", "lhs", "quadrature"), design)) _cge_fail("design() must be random, lhs or quadrature", 198)
     v = (vary == "" ? ("va", "q", "t") : tokens(vary))
     for (k = 1; k <= cols(v); k++) {
         if (!anyof(("va", "q", "t", "a"), v[k])) _cge_fail("vary(): " + v[k] + " is not one of va, q, t and a", 198)
@@ -16133,16 +16242,51 @@ void _cge_sens_init(real scalar draws, real scalar seed, real scalar spread, str
     G.ct = M.p0.st
     G.ca = M.p0.sa
     rseed(seed)
-    // Draws in a fixed order (va, q, t, a), so a seed gives the same draws
-    // whatever is varied
-    G.dva = _cge_sens_factors(M.n, draws, spread, dist, common)
-    G.dq = _cge_sens_factors(M.nC, draws, spread, dist, common)
-    G.dt = _cge_sens_factors(M.nC, draws, spread, dist, common)
-    G.da = _cge_sens_factors(M.n, draws, spread, dist, common)
+    if (design == "random" & dist != "normal") {
+        // Draws in a fixed order (va, q, t, a), so a seed gives the same draws
+        // whatever is varied
+        G.dva = _cge_sens_factors(M.n, draws, spread, dist, common)
+        G.dq = _cge_sens_factors(M.nC, draws, spread, dist, common)
+        G.dt = _cge_sens_factors(M.nC, draws, spread, dist, common)
+        G.da = _cge_sens_factors(M.n, draws, spread, dist, common)
+    }
+    else {
+        // Latin hypercube or quadrature over the types varied, and normal
+        // draws (from version 0.54.0)
+        sz = (anyof(v, "va") * M.n) \ (anyof(v, "q") * M.nC) \ (anyof(v, "t") * M.nC) \ (anyof(v, "a") * M.n)
+        F = _cge_sens_design(sz, draws, spread, dist, common, (design == "random" ? "lhs" : design))
+        if (design == "random") {
+            F = 1 :+ _cge_sens_inv(runiform(rows(F), draws), spread, dist)
+            if (common) F = _cge_sens_common(F, v, M.n, M.nC, draws)
+        }
+        draws = cols(F)
+        k = 0
+        G.dva = G.dq = G.dt = G.da = J(0, draws, .)
+        if (anyof(v, "va")) {
+            G.dva = F[|k + 1, 1 \ k + M.n, draws|]
+            k = k + M.n
+        }
+        if (anyof(v, "q")) {
+            G.dq = F[|k + 1, 1 \ k + M.nC, draws|]
+            k = k + M.nC
+        }
+        if (anyof(v, "t")) {
+            G.dt = F[|k + 1, 1 \ k + M.nC, draws|]
+            k = k + M.nC
+        }
+        if (anyof(v, "a")) G.da = F[|k + 1, 1 \ k + M.n, draws|]
+        if (!anyof(v, "va")) G.dva = J(M.n, draws, 1)
+        if (!anyof(v, "q")) G.dq = J(M.nC, draws, 1)
+        if (!anyof(v, "t")) G.dt = J(M.nC, draws, 1)
+        if (!anyof(v, "a")) G.da = J(M.n, draws, 1)
+        st_local("draws", strofreal(draws))
+    }
     if (!anyof(v, "va")) G.dva = J(M.n, draws, 1)
     if (!anyof(v, "q")) G.dq = J(M.nC, draws, 1)
     if (!anyof(v, "t")) G.dt = J(M.nC, draws, 1)
     if (!anyof(v, "a")) G.da = J(M.n, draws, 1)
+    G.design = design
+    G.imp = imp
     G.conv = J(draws + 1, 1, 0)
     G.keys = J(0, 3, "")
     G.keep = (args() < 7 ? "" : keep)
@@ -16276,7 +16420,7 @@ void _cge_sens_finish(string scalar tables, real scalar show, real scalar fill)
     string colvector lab
     real colvector ok, sel, x, q, nd, va, qq, tt, aa
     real matrix P
-    real scalar i, n, nk, j, D, w1, k, sa
+    real scalar i, n, nk, j, D, w1, k, sa, mq, sq
 
     M = _cge_load()
     G = _cge_sens_load()
@@ -16311,27 +16455,41 @@ void _cge_sens_finish(string scalar tables, real scalar show, real scalar fill)
         for (k = 1; k <= cols(tab); k++) {
             if (!anyof(alltab, tab[k])) _cge_fail("tables(): " + tab[k] + " is not a report table (" + invtokens(alltab) + ")", 198)
         }
-        printf("\n{txt}Sensitivity of the scenario to the %s: {res}%f{txt} of {res}%f{txt} draws converged\n",
-               (sa ? "parameters" : "elasticities"), n, D)
+        printf("\n{txt}Sensitivity of the scenario to the %s: {res}%f{txt} of {res}%f{txt} %s converged\n",
+               (sa ? "parameters" : "elasticities"), n, D, (G.design == "quadrature" ? "quadrature points" : "draws"))
+        if (G.design == "quadrature") printf("{txt}Mean and standard deviation by Stroud's degree-3 quadrature; lower and upper: mean -/+ 1.645 sd\n")
         printf("{txt}Per cent changes from the base (welfare: per cent of base %s)\n", (sa ? "expenditure" : "consumption"))
         for (k = 1; k <= cols(tab); k++) {
             sel = select((1::rows(G.keys)), G.keys[., 1] :== tab[k])
             if (rows(sel) == 0) continue
             w1 = max((24, max(strlen(G.keys[sel, 2] :+ " " :+ G.keys[sel, 3])))) + 1
             printf("\n{txt}%s\n{hline %f}\n", tab[k], w1 + 55)
-            printf("{txt}%-" + strofreal(w1) + "s %10s %10s %10s %10s %10s\n", "", "central", "mean", "sd", "p5", "p95")
+            if (G.design == "quadrature") printf("{txt}%-" + strofreal(w1) + "s %10s %10s %10s %10s %10s\n", "", "central", "mean", "sd", "lower", "upper")
+            else printf("{txt}%-" + strofreal(w1) + "s %10s %10s %10s %10s %10s\n", "", "central", "mean", "sd", "p5", "p95")
             for (i = 1; i <= min((rows(sel), 60)); i++) {
                 j = sel[i]
                 x = select(P[j, .]', P[j, .]' :< .)
                 q = (rows(x) ? sort(x, 1) : J(0, 1, .))
-                printf("{txt}%-" + strofreal(w1) + "s {res}%10.3f %10.3f %10.3f %10.3f %10.3f\n",
-                       G.keys[j, 2] + (G.keys[j, 3] == "" ? "" : " " + G.keys[j, 3]), G.pct[j, 1],
-                       (rows(x) ? mean(x) : .), (rows(x) > 1 ? sqrt(variance(x)) : .),
-                       (rows(x) ? q[max((1, ceil(0.05 * rows(x))))] : .), (rows(x) ? q[max((1, ceil(0.95 * rows(x))))] : .))
+                if (G.design == "quadrature") {
+                    // equal weights; a point that did not converge leaves the moments missing
+                    mq = (rows(x) == D ? mean(x) : .)
+                    sq = (rows(x) == D ? sqrt(mean((x :- mq) :^ 2)) : .)
+                    printf("{txt}%-" + strofreal(w1) + "s {res}%10.3f %10.3f %10.3f %10.3f %10.3f\n",
+                           G.keys[j, 2] + (G.keys[j, 3] == "" ? "" : " " + G.keys[j, 3]), G.pct[j, 1],
+                           mq, sq, mq - 1.645 * sq, mq + 1.645 * sq)
+                }
+                else {
+                    printf("{txt}%-" + strofreal(w1) + "s {res}%10.3f %10.3f %10.3f %10.3f %10.3f\n",
+                           G.keys[j, 2] + (G.keys[j, 3] == "" ? "" : " " + G.keys[j, 3]), G.pct[j, 1],
+                           (rows(x) ? mean(x) : .), (rows(x) > 1 ? sqrt(variance(x)) : .),
+                           (rows(x) ? q[max((1, ceil(0.05 * rows(x))))] : .), (rows(x) ? q[max((1, ceil(0.95 * rows(x))))] : .))
+                }
             }
             printf("{txt}{hline %f}\n", w1 + 55)
             if (rows(sel) > 60) printf("{txt}The first 60 of %f rows; clear or saving() keeps them all\n", rows(sel))
         }
+        // the importance of each type of factor (from version 0.54.0)
+        if (G.imp) _cge_sens_imp_show(M, G, tab, ok)
     }
     st_numscalar("r(N_draws)", D)
     st_numscalar("r(N_converged)", n)
@@ -16376,6 +16534,9 @@ void _cge_sens_finish(string scalar tables, real scalar show, real scalar fill)
                 st_store(((k + 1)::(k + rows(lab))), "value", va \ qq \ tt \ aa)
             }
         }
+        // the importance of each type of factor (from version 0.54.0): rows of
+        // table importance, the type in variable factor, R2 in base
+        if (G.imp) _cge_sens_imp_fill(M, G, ok)
         st_varlabel("draw", "Draw (0: central values)")
         st_varlabel("table", "Report table, elasticity or parameter")
         st_varlabel("measure", "Measure, elasticity or parameter")
@@ -16384,6 +16545,135 @@ void _cge_sens_finish(string scalar tables, real scalar show, real scalar fill)
         st_varlabel("value", "Value in the draw")
         st_varlabel("pct", "Per cent change (rates: points; welfare: per cent of base consumption or expenditure)")
     }
+}
+
+// The factors of each type in the draws ok (from version 0.54.0): one column
+// per type of elasticity varied (the mean factor of its elements), or per
+// parameter of a standalone model
+real matrix _cge_sens_imp_x(struct cge_model scalar M, struct cge_sens scalar G, real colvector ok,
+                            string rowvector names)
+{
+    real matrix X
+    real scalar k, r
+    real colvector pos
+    real rowvector mf
+    X = J(rows(ok), 0, .)
+    names = J(1, 0, "")
+    if (_cge_sa(M)) {
+        r = 0
+        for (k = 1; k <= cols(G.spar); k++) {
+            pos = _cge_up_pos(M, _cge_up_find(M, G.spar[k]))
+            mf = mean(G.sfac[|r + 1, 1 \ r + rows(pos), cols(G.sfac)|])
+            X = X, mf[ok :- 1]'
+            names = names, G.spar[k]
+            r = r + rows(pos)
+        }
+        return(X)
+    }
+    if (anyof(G.vary, "va")) {
+        mf = mean(G.dva)
+        X = X, mf[ok :- 1]'
+        names = names, "va"
+    }
+    if (anyof(G.vary, "q")) {
+        mf = mean(G.dq)
+        X = X, mf[ok :- 1]'
+        names = names, "q"
+    }
+    if (anyof(G.vary, "t")) {
+        mf = mean(G.dt)
+        X = X, mf[ok :- 1]'
+        names = names, "t"
+    }
+    if (anyof(G.vary, "a")) {
+        mf = mean(G.da)
+        X = X, mf[ok :- 1]'
+        names = names, "a"
+    }
+    return(X)
+}
+
+// Shares of the variance of each result explained by each type of factor:
+// squared standardised regression coefficients of the result on the factors,
+// normalised to sum to one, and R2 (from version 0.54.0)
+real matrix _cge_sens_imp(struct cge_model scalar M, struct cge_sens scalar G, real colvector ok,
+                          string rowvector names)
+{
+    real matrix X, Xc, S
+    real colvector y, b, src, e
+    real rowvector sx
+    real scalar j, sy, r2
+    X = _cge_sens_imp_x(M, G, ok, names)
+    Xc = X :- mean(X)
+    sx = sqrt(mean(Xc :^ 2))
+    S = J(rows(G.keys), cols(X) + 1, .)
+    for (j = 1; j <= rows(G.keys); j++) {
+        y = G.pct[j, ok]'
+        if (hasmissing(y)) continue
+        y = y :- mean(y)
+        sy = sqrt(mean(y :^ 2))
+        if (sy <= 1e-12 * max((1, abs(G.pct[j, 1])))) continue
+        b = invsym(Xc' * Xc) * (Xc' * y)
+        src = (b' :* sx :/ sy)'
+        e = y - Xc * b
+        r2 = 1 - (e' * e) / (y' * y)
+        S[j, .] = (src :^ 2 :/ (sum(src :^ 2) + (sum(src :^ 2) == 0)))', r2
+    }
+    return(S)
+}
+
+void _cge_sens_imp_show(struct cge_model scalar M, struct cge_sens scalar G, string rowvector tab, real colvector ok)
+{
+    string rowvector names
+    real matrix S
+    real colvector sel
+    real scalar k, i, j, w1, c
+    S = _cge_sens_imp(M, G, ok, names)
+    if (rows(ok) <= cols(names) + 1) {
+        printf("{txt}Importance needs more draws than types of factor plus one\n")
+        return
+    }
+    printf("\n{txt}Importance: shares of each result's variance explained by each type of factor\n")
+    printf("{txt}(squared standardised regression coefficients, normalised; R2 of the regression)\n")
+    for (k = 1; k <= cols(tab); k++) {
+        sel = select((1::rows(G.keys)), G.keys[., 1] :== tab[k])
+        if (rows(sel) == 0) continue
+        w1 = max((24, max(strlen(G.keys[sel, 2] :+ " " :+ G.keys[sel, 3])))) + 1
+        printf("\n{txt}%s\n{hline %f}\n{txt}%-" + strofreal(w1) + "s", tab[k], w1 + 11 * (cols(names) + 1), "")
+        for (c = 1; c <= cols(names); c++) printf("{txt} %10s", abbrev(names[c], 10))
+        printf("{txt} %10s\n", "R2")
+        for (i = 1; i <= min((rows(sel), 60)); i++) {
+            j = sel[i]
+            printf("{txt}%-" + strofreal(w1) + "s", G.keys[j, 2] + (G.keys[j, 3] == "" ? "" : " " + G.keys[j, 3]))
+            for (c = 1; c <= cols(S); c++) printf("{res} %10.3f", S[j, c])
+            printf("\n")
+        }
+        printf("{txt}{hline %f}\n", w1 + 11 * (cols(names) + 1))
+    }
+}
+
+void _cge_sens_imp_fill(struct cge_model scalar M, struct cge_sens scalar G, real colvector ok)
+{
+    string rowvector names
+    real matrix S
+    real colvector r
+    real scalar c, k, nk
+    if (rows(ok) <= 2) return
+    S = _cge_sens_imp(M, G, ok, names)
+    if (_st_varindex("factor") >= .) (void) st_addvar("str32", "factor")
+    nk = rows(G.keys)
+    for (c = 1; c <= cols(names); c++) {
+        k = st_nobs()
+        st_addobs(nk)
+        r = ((k + 1)::(k + nk))
+        st_sstore(r, "table", J(nk, 1, "importance"))
+        st_sstore(r, "measure", G.keys[., 2])
+        st_sstore(r, "element", G.keys[., 1] :+ (G.keys[., 3] :!= "") :* (":" :+ G.keys[., 3]))
+        st_sstore(r, "factor", J(nk, 1, names[c]))
+        st_store(r, "value", S[., c])
+        st_store(r, "base", S[., cols(S)])
+    }
+    st_varlabel("factor", "Type of factor (importance)")
 }
 
 // The parameters of every draw of a standalone model, as rows of table
@@ -16771,22 +17061,27 @@ void _cge_report_rows_sa(struct cge_model scalar M, real colvector s, string sca
 // as factors around one, as for the elasticities of a model from a SAM
 void _cge_sens_sa_init(real scalar draws, real scalar seed, real scalar spread, string scalar dist,
                        string scalar vary, real scalar common, string scalar keep, string scalar vars,
-                       string scalar items)
+                       string scalar items, | string scalar design, real scalar imp)
 {
     struct cge_model scalar M
     struct cge_sens scalar G
     string rowvector v
-    real colvector pos
+    real colvector pos, sizes
     real scalar k, kp
 
     M = _cge_load()
     if (spread < 0 | spread >= 1) _cge_fail("spread() must be at least 0 and less than 1", 198)
-    if (dist != "uniform" & dist != "triangular") _cge_fail("distribution() must be uniform or triangular", 198)
+    if (!anyof(("uniform", "triangular", "normal"), dist)) _cge_fail("distribution() must be uniform, triangular or normal", 198)
+    if (args() < 10) design = ""
+    if (args() < 11) imp = 0
+    if (design == "") design = "random"
+    if (!anyof(("random", "lhs", "quadrature"), design)) _cge_fail("design() must be random, lhs or quadrature", 198)
     if (vary == "") _cge_fail("vary(): name the parameters of the standalone model to vary", 198)
     v = tokens(vary)
     G.spar = J(1, 0, "")
     G.spos = G.scen = J(0, 1, .)
     G.sfac = J(0, draws, .)
+    sizes = J(0, 1, .)
     rseed(seed)
     for (k = 1; k <= cols(v); k++) {
         kp = _cge_up_find(M, v[k])
@@ -16796,9 +17091,25 @@ void _cge_sens_sa_init(real scalar draws, real scalar seed, real scalar spread, 
         G.spar = G.spar, v[k]
         G.spos = G.spos \ pos
         G.scen = G.scen \ M.p0.upval[pos]
+        sizes = sizes \ rows(pos)
         // draws in the order of vary(), so a seed gives the same draws
-        G.sfac = G.sfac \ _cge_sens_factors(rows(pos), draws, spread, dist, common)
+        if (design == "random" & dist != "normal") G.sfac = G.sfac \ _cge_sens_factors(rows(pos), draws, spread, dist, common)
     }
+    // Latin hypercube or quadrature, and normal draws (from version 0.54.0)
+    if (design != "random" | dist == "normal") {
+        if (design == "random") {
+            G.sfac = J(0, draws, .)
+            for (k = 1; k <= rows(sizes); k++) {
+                G.sfac = G.sfac \ (common ? J(sizes[k], 1, 1) * (1 :+ _cge_sens_inv(runiform(1, draws), spread, dist)) :
+                                   1 :+ _cge_sens_inv(runiform(sizes[k], draws), spread, dist))
+            }
+        }
+        else G.sfac = _cge_sens_design(sizes, draws, spread, dist, common, design)
+        draws = cols(G.sfac)
+        st_local("draws", strofreal(draws))
+    }
+    G.design = design
+    G.imp = imp
     G.vary = v
     G.svars = vars
     G.sitems = items

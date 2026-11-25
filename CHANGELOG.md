@@ -5,6 +5,24 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.54.0
+
+Version 0.54.0 adds designs of sensitivity analysis and the importance of
+each elasticity for each result.
+
+`cge_sensitivity, design()` draws the elasticities (or the parameters of a
+standalone model) at random as before, by a Latin hypercube (`lhs`), which
+covers each factor's range evenly, or at the 2k points of Stroud's degree-3
+Gaussian quadrature (`quadrature`), which gives the mean and standard
+deviation of each result from a handful of solutions: six with one factor per
+type of elasticity. `distribution(normal)` adds normal factors.
+
+`importance` reports, for each result, the shares of its variance explained by
+the elasticities in value added, Armington, CET and the top nest (or by each
+parameter), from standardised regression coefficients, with R2. The tests are
+in `test_sens_design.do`, and section 65 of the specification describes the
+methods.
+
 ## 0.53.0
 
 Version 0.53.0 adds emissions accounts, carbon pricing and a border carbon

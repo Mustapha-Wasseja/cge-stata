@@ -1,4 +1,4 @@
-*! cge_sensitivity.ado  v0.38.0  2026-10-30
+*! cge_sensitivity.ado  v0.54.0  2026-11-25
 *! cge-stata: sensitivity of a scenario's results to the elasticities
 *! Monte Carlo draws of the elasticities; the model is recalibrated for each.
 *! From version 0.38.0, draws of the parameters of a standalone model, each
@@ -11,13 +11,16 @@ program define cge_sensitivity, rclass
     version 13.0
     syntax , SCENario(name) DRAWs(integer) [SEED(integer 12345) SPRead(real 0.5)  ///
         DISTribution(string) COMMON VARy(string) TABles(string) KEEP(name) CLEAR SAVing(string) NODisplay ///
-        CALibrate(name) VARIables(string) ITEMs(string)]
+        CALibrate(name) VARIables(string) ITEMs(string) DESign(string) IMPortance]
 
     if `draws' < 1 {
         display as error "draws() must be at least 1"
         exit 198
     }
     if "`distribution'" == "" local distribution uniform
+    local design = strlower(trim("`design'"))
+    if "`design'" == "" local design random
+    local imp = ("`importance'" != "")
     capture program list `scenario'
     if _rc {
         display as error "scenario(): program `scenario' not found"
@@ -52,15 +55,15 @@ program define cge_sensitivity, rclass
     quietly cge_save using "`model'", replace
     if `sa' {
         mata: _cge_sens_sa_init(`draws', `seed', `spread', "`distribution'", st_local("vary"), ("`common'" != ""), ///
-            "`keep'", st_local("variables"), st_local("items"))
-        display as text "Sensitivity analysis: " as result `draws' as text " draws of the parameters `vary' (" ///
-            as result "`distribution'" as text " within +/-" as result `spread' * 100 as text " per cent)"
+            "`keep'", st_local("variables"), st_local("items"), "`design'", `imp')
+        display as text "Sensitivity analysis: " as result `draws' as text " `design' draws of the parameters `vary' (" ///
+            as result "`distribution'" as text ", spread " as result `spread' * 100 as text " per cent)"
     }
     else {
         mata: _cge_sens_init(`draws', `seed', `spread', "`distribution'", "`vary'", ("`common'" != ""), "`keep'", ///
-            st_local("variables"), st_local("items"))
-        display as text "Sensitivity analysis: " as result `draws' as text " draws of the elasticities (" ///
-            as result "`distribution'" as text " within +/-" as result `spread' * 100 as text " per cent)"
+            st_local("variables"), st_local("items"), "`design'", `imp')
+        display as text "Sensitivity analysis: " as result `draws' as text " `design' draws of the elasticities (" ///
+            as result "`distribution'" as text ", spread " as result `spread' * 100 as text " per cent)"
     }
     forvalues d = 0/`draws' {
         if `sa' {

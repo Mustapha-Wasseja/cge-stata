@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.38.0  30oct2026}{...}
+{* *! version 0.54.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 24 26 2}{...}
@@ -11,7 +11,8 @@
 
 {p 8 12 2}
 {cmd:cge_sensitivity}{cmd:,} {opt scen:ario(program)} {opt draw:s(#)} [{opt seed(#)} {opt spr:ead(#)}
-{opt dist:ribution(uniform|triangular)} {opt common} {opt var:y(list)} {opt tab:les(list)}
+{opt dist:ribution(uniform|triangular|normal)} {opt des:ign(random|lhs|quadrature)} {opt imp:ortance}
+{opt common} {opt var:y(list)} {opt tab:les(list)}
 {opt cal:ibrate(program)} {opt vari:ables(names)} {opt item:s(items)}
 {opt keep(name)} {opt clear} {opt sav:ing(filename[, replace])} {opt nod:isplay}]
 
@@ -80,6 +81,34 @@ seed gives the same draws.
 default) or a symmetric triangular one on that range.
 
 {phang}
+{opt design()} (from version 0.54.0; Reference Manual, {it:Designs of the draws}) chooses how the factors
+are drawn. {cmd:random}, the default, draws them independently. {cmd:lhs}
+draws a Latin hypercube: each factor's {opt draws()} values fall one in each of
+as many strata of equal probability, in random order, which covers the range
+more evenly than random draws of the same number. {cmd:quadrature} solves the
+scenario at the 2{it:k} points of Stroud's degree-3 rule for the {it:k}
+factors varied, ignoring {opt draws()}: the mean and standard deviation of each
+result are then exact for results linear or quadratic in the factors and
+accurate for smooth ones, from far fewer solutions (with {opt common}, 2 points
+per type of elasticity). The summary then gives the mean, the standard
+deviation and the mean minus and plus 1.645 standard deviations.
+
+{phang}
+{opt distribution(normal)} (from version 0.54.0) draws the factors from a
+normal distribution with mean one and standard deviation {opt spread()}/2,
+truncated below at 0.05.
+
+{phang}
+{opt importance} (from version 0.54.0) reports which type of factor drives each
+result: the shares of its variance explained by the elasticities in value
+added, Armington, CET and the top nest (or by each parameter of a standalone
+model), from the squared standardised coefficients of a regression of the
+result on the mean factor of each type, normalised to sum to one, with the
+regression's R2. It needs more draws, or quadrature points, than types plus
+one. With {opt clear} or {opt saving()}, the shares are rows of table
+{cmd:importance}, with the type in variable {cmd:factor} and R2 in {cmd:base}.
+
+{phang}
 {opt common} draws one factor per type of elasticity, applied to every sector;
 by default each sector's elasticity is drawn separately.
 
@@ -136,6 +165,17 @@ elasticities of every draw ({cmd:table} {cmd:elasticity}).
 
 {title:Example}
 
+{pstd}Setup: the SYNTHETIC SAM of {helpb cge_synthetic}, mapped and calibrated as in {helpb cge_calibrate}{p_end}
+
+{phang2}{cmd:. cge_synthetic, clear}{p_end}
+
+{phang2}{cmd:. cge_sam, labels(account)}{p_end}
+
+{phang2}{cmd:. cge_map, activities(act_agr act_man act_ser) commodities(com_agr com_man com_ser) factors(lab cap) households(hhd)}
+{cmd:government(gov) savinv(sav) row(row) dirtax(tax_dir) saltax(tax_sal) imptax(tax_imp)}{p_end}
+
+{phang2}{cmd:. cge_calibrate, sigmava(0.8) sigmaq(2) sigmat(2)}{p_end}
+
 {phang2}{cmd:. program define tariff_cut}{p_end}
 
 {phang2}{cmd:  1.     cge_shock tm, value(0)}{p_end}
@@ -143,6 +183,15 @@ elasticities of every draw ({cmd:table} {cmd:elasticity}).
 {phang2}{cmd:  2. end}{p_end}
 
 {phang2}{cmd:. cge_sensitivity, scenario(tariff_cut) draws(200) spread(0.5) saving(sens.dta, replace)}{p_end}
+
+{pstd}Quadrature with one factor per type of elasticity (six solutions), and the importance of
+each type (from version 0.54.0), with the same program{p_end}
+
+{phang2}{cmd:. cge_sensitivity, scenario(tariff_cut) draws(1) design(quadrature) common importance}{p_end}
+
+{pstd}A Latin hypercube of 40 draws from normal factors{p_end}
+
+{phang2}{cmd:. cge_sensitivity, scenario(tariff_cut) draws(40) design(lhs) distribution(normal) spread(0.4)}{p_end}
 
 {pstd}A standalone model: draws of the supply elasticities{p_end}
 

@@ -4348,6 +4348,39 @@ credited levy on total embodied emissions and revenue recycling, and 1.7e-13
 for the nests of the synthetic SAM (tools/gams/export_check.do, cases
 `carbon` and `carbonnest`).
 
+## 65. Designs of sensitivity analysis and the importance of factors (from version 0.54.0)
+
+`cge_sensitivity, design()`: `random` (the default; the draws of earlier
+versions for uniform and triangular factors, the same for a seed), `lhs` (a
+Latin hypercube: for each factor u = (permutation - 1 + U) / D, then the
+inverse distribution) or `quadrature` (Stroud's degree-3 rule: 2k points
+z(i), i = 1..2k, with z(2r-1) = sqrt(2) cos((2r-1) i pi / k), z(2r) =
+sqrt(2) sin((2r-1) i pi / k), r = 1..floor(k/2), and z(k) = (-1)^i for odd k;
+factors 1 + sd z with sd = spread/sqrt(3) uniform, spread/sqrt(6)
+triangular, spread/2 normal; k counts the types varied with `common`, else
+every element; the number of draws becomes 2k). `distribution(normal)`: mean
+one, sd spread/2, deviations at least -0.95. The same designs apply to the
+parameters of standalone models (groups of elements in the order of
+`vary()`). With quadrature the summary gives the equally weighted mean and
+standard deviation and mean -/+ 1.645 sd, missing if a point did not
+converge.
+
+`importance`: for each result the regression of its per cent change on the
+mean factor of each type (va, q, t, a, or each parameter), centred; shares
+src(t)^2 / sum src^2 with src(t) = b(t) sd(x(t)) / sd(y), and R2; displayed
+for the tables shown, and with `clear` or `saving()` rows of table
+`importance` (measure, element as table:element, variable `factor`, share in
+`value`, R2 in `base`). Results without variation are left missing.
+
+**Tests.** `tests/test_sens_design.do`: quadrature's mean and variance of a
+result linear in two parameters exact (1e-9) for uniform, triangular and
+normal factors; a Latin hypercube with one draw in each of 20 strata of each
+factor, the same for the same seed; normal draws with mean one and sd
+spread/2 (400 draws); importance shares 4/904 and 900/904 and R2 one for a
+change 2 fa + 30 fb; a model from a SAM with quadrature and `common` (6
+points) and three importance rows per result, its mean within 4 standard
+errors of 60 Latin hypercube draws; errors.
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

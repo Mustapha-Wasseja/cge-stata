@@ -64,6 +64,42 @@ variables, the groups' price indexes and welfare (\secref{sec:sa-report}).
 A draw whose benchmark or scenario does not solve is counted as not
 converged.
 
+\section{Designs of the draws}\label{sec:sens-design}
+
+From version 0.54.0, option \cmd{design()} chooses how the factors are drawn.
+With \cmd{random}, the default, each factor is drawn independently, as above.
+A Latin hypercube (\cmd{lhs}; \citealp{mckay1979}) divides the probability of
+each factor into $D$ strata of equal probability and draws one value in each,
+$u_{jd} = (\pi_j(d) - 1 + U_{jd}) / D$ for a random permutation $\pi_j$ and
+uniform $U_{jd}$, then applies the inverse distribution; each factor's range
+is covered evenly whatever $D$, and means converge faster than with random
+draws for results that are close to additive in the factors.
+
+Gaussian quadrature (\cmd{quadrature}) solves the scenario at the $2k$ points
+of Stroud's degree-3 rule for the $k$ independent factors varied
+\citep{stroud1957}, as in the systematic sensitivity analysis of
+\citet{devuyst1997} and \citet{arndt1996}. With $z^{(i)}$ the standardised
+points, $i = 1, \dots, 2k$,
+\begin{equation*}
+z^{(i)}_{2r-1} = \sqrt{2}\cos\frac{(2r-1)\,i\,\pi}{k}, \qquad
+z^{(i)}_{2r} = \sqrt{2}\sin\frac{(2r-1)\,i\,\pi}{k}, \qquad r = 1, \dots, \lfloor k/2 \rfloor,
+\end{equation*}
+and $z^{(i)}_k = (-1)^i$ when $k$ is odd; each factor is one plus its standard
+deviation times $z$ ($\#/\sqrt{3}$ uniform, $\#/\sqrt{6}$ triangular, $\#/2$
+normal). The points have equal weights, mean zero, the identity as covariance
+and zero third moments, so the mean and the variance of a result linear in the
+factors are exact, and the mean of one up to cubic. The summary gives the
+mean, the standard deviation (with the rule's weights) and the mean minus and
+plus 1.645 standard deviations, the 90 per cent interval of a normal result.
+With \opt{}{common}, $k$ is the number of types varied; otherwise every
+sector's elasticity is a factor.
+
+Option \opt{}{importance} regresses each result $y$, over the draws or points,
+on the mean factor of each type, $x_t$; the standardised coefficients
+$\beta_t\,\sigma_{x_t}/\sigma_y$, squared and normalised to sum to one, are the
+shares of the variance each type explains when the factors are uncorrelated,
+and $R^2$ says how much of the variance is linear in them.
+
 \section{Interpretation}
 
 The draws do not estimate uncertainty about the elasticities. They show how
