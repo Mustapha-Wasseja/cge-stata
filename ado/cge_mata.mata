@@ -313,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.55.0")
+    return("0.56.0")
 }
 
 // =====================================================================
@@ -12051,13 +12051,17 @@ void _cge_row(struct cge_model scalar M, real colvector x, string scalar label, 
 // Checks (model_spec.md, Section 8)
 // =====================================================================
 
-void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real scalar seed)
+void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real scalar seed,
+                | real scalar steps, real scalar rev, real scalar jac)
 {
     struct cge_model scalar M
-    struct cge_par scalar p
-    real colvector x, xfix, start, free, target, rel, unit
-    real scalar fails, v, conv, iter, err, si, scale, tol
+    struct cge_par scalar p, q
+    real colvector x, xfix, start, free, target, rel, unit, xk
+    real scalar fails, v, conv, iter, err, si, scale, tol, k, same, m
     string scalar method
+    if (args() < 5) steps = 0
+    if (args() < 6) rev = 0
+    if (args() < 7) jac = 0
 
     M = _cge_load()
     _cge_need(M, "sam")
@@ -12108,9 +12112,91 @@ void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real 
         fails = fails + _cge_report("perturbed start returns the base (largest deviation)", v, 1e-7)
     }
 
+    // Checks of a simulation (from version 0.56.0; model_spec.md, Section
+    // 67): its shocks applied in steps reach the same solution (path
+    // independence); removed from its solution they return to the base
+    // (reversal); and the exact Jacobian at its solution agrees with central
+    // differences. The closure must be the simulation's.
+    if (steps >= 2 | rev | jac) {
+        if (!rows(M.simname)) _cge_fail("these checks need a simulation: solve one first", 459)
+        si = _cge_sim_index(M, sim)
+        p = M.simp[si]
+        x = M.simx[., si]
+        same = (rows(M.simclosure) >= si ? M.simclosure[si] == _cge_closure_text(M) : 1)
+        if (!same & (steps >= 2 | rev)) {
+            printf("{txt}  Note: simulation %s was solved with another closure (%s); path and reversal checks skipped\n",
+                   M.simname[si], M.simclosure[si])
+        }
+        if (steps >= 2 & same) {
+            xk = M.x0
+            conv = 1
+            for (k = 1; k <= steps & conv; k++) {
+                q = _cge_par_interp(M.p0, p, k / steps)
+                xfix = M.x0 + (k / steps) :* (x - M.x0)
+                xk = _cge_solve_point(M, q, xfix, xk, 1e-12, 100, 0, conv, iter, err, method)
+            }
+            rel = select(abs(xk - x) :/ rowmax((unit, abs(x))), M.exists)
+            v = (conv ? max(rel) : .)
+            fails = fails + _cge_report(sprintf("  path independence, %f steps (largest deviation)", steps), v, 1e-7)
+        }
+        if (rev & same) {
+            xk = _cge_solve_point(M, M.p0, M.x0, x, 1e-12, 100, 0, conv, iter, err, method)
+            rel = select(abs(xk - M.x0) :/ rowmax((unit, abs(M.x0))), M.exists)
+            v = (conv ? max(rel) : .)
+            fails = fails + _cge_report("  reversal returns the base (largest deviation)", v, 1e-7)
+        }
+        if (jac) {
+            _cge_jexcheck(0, M.simname[si])
+            m = st_numscalar("r(maxdiff)")
+            _cge_jexcheck(1, M.simname[si])
+            m = max((m, st_numscalar("r(maxdiff)")))
+            fails = fails + _cge_report("  exact Jacobian against central differences", m, 1e-6)
+        }
+    }
+
     st_numscalar("r(failures)", fails)
     if (fails) printf("{err}%f check(s) failed\n", fails)
     else printf("{txt}All checks passed\n")
+}
+
+// Save and use (from version 0.56.0): the model in memory kept before cge_save,
+// then compared with the one cge_use loads, and each simulation solved again
+// from the base with its parameters and fixed values
+void _cge_check_rt_keep()
+{
+    pointer() scalar q
+    if ((q = findexternal("cge__rtkeep")) == NULL) q = crexternal("cge__rtkeep")
+    *q = _cge_load()
+}
+
+void _cge_check_rt()
+{
+    struct cge_model scalar M, K
+    pointer() scalar q
+    real colvector x, unit, rel
+    real scalar s, v, w, conv, iter, err, scale, fails
+    string scalar method
+    q = findexternal("cge__rtkeep")
+    if (q == NULL) _cge_fail("cge internal error: no model kept for the round trip", 3498)
+    K = *q
+    rmexternal("cge__rtkeep")
+    M = _cge_load()
+    scale = max((1, max(abs(M.S))))
+    fails = 0
+    v = max((max(abs(M.x0 - K.x0)), (rows(M.simx) == rows(K.simx) & cols(M.simx) == cols(K.simx) ?
+            (cols(M.simx) ? max(abs(M.simx - K.simx)) : 0) : .)))
+    fails = fails + _cge_report("  save and use: the same base and solutions", v, 0)
+    unit = (M.x0 :!= 0) + (M.x0 :== 0) :* scale
+    w = 0
+    for (s = 1; s <= cols(M.simx); s++) {
+        if (rows(M.simclosure) >= s) if (M.simclosure[s] != _cge_closure_text(M)) continue
+        x = _cge_solve_point(M, M.simp[s], M.simx[., s], M.x0, 1e-12, 100, 0, conv, iter, err, method)
+        rel = select(abs(x - M.simx[., s]) :/ rowmax((unit, abs(M.simx[., s]))), M.exists)
+        w = max((w, (conv ? max(rel) : .)))
+    }
+    fails = fails + _cge_report("  save and use: simulations solved again (largest deviation)", w, 1e-7)
+    st_numscalar("r(failures)", st_numscalar("r(failures)") + fails)
+    if (fails) printf("{err}%f round-trip check(s) failed\n", fails)
 }
 
 real scalar _cge_report(string scalar label, real scalar value, real scalar tol)

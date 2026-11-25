@@ -38,6 +38,12 @@ cge_check, sim(notariff) perturb(0.1) seed(2026)
 \opt{hom}{ogeneity} & add the homogeneity check\\
 \optarg{pert}{urb}{\#} & add the perturbed-start check, with starting values within $\pm\#$ times the base\\
 \optarg{}{seed}{\#} & random-number seed for \cmd{perturb()}; default \texttt{12345}\\
+\optgroup{Checks of a simulation}
+\optarg{step}{s}{\#} & path independence: the shocks applied in \# steps\\
+\opt{rev}{erse} & reversal: the shocks removed from the solution return the base\\
+\opt{jac}{obian} & the exact Jacobian at the solution against central differences\\
+\opt{round}{trip} & save and use: the same base and solutions, solved again\\
+\opt{}{all} & every check\\
 \end{opttable}
 
 \cgesec{Options}
@@ -60,6 +66,25 @@ perturbs every variable by up to 10 per cent.
 
 \item[\optarg{}{seed}{\#}] sets the random-number seed of the perturbed start;
 the default is 12345.
+
+\item[\optarg{step}{s}{\#}] (from version 0.56.0) checks that the simulation's
+shocks, applied in \# equal steps from the base, reach its solution
+(\secref{sec:check-sim}).
+
+\item[\opt{rev}{erse}] checks that the solver, started at the simulation's
+solution with the shocks removed, returns to the base.
+
+\item[\opt{jac}{obian}] compares the exact Jacobian at the simulation's
+solution, with its parameters, with central differences, for the reduced and
+the full system.
+
+\item[\opt{round}{trip}] saves the model to a temporary file and loads it,
+then checks the base and the stored solutions and solves each simulation
+again from the base.
+
+\item[\opt{}{all}] runs every check: \opt{hom}{ogeneity},
+\optarg{pert}{urb}{0.05}, \optarg{step}{s}{4}, \opt{rev}{erse},
+\opt{jac}{obian} and \opt{round}{trip}.
 \end{optdesc}
 
 \cgesec{Remarks and examples}

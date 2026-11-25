@@ -5,6 +5,15 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.56.0
+
+Version 0.56.0 adds checks of a simulation to `cge_check`: path independence
+(`steps()`, the shocks applied in steps reach the same solution), reversal
+(`reverse`, the shocks removed return the base), the exact Jacobian at the
+solution (`jacobian`), and a round trip through a saved file (`roundtrip`);
+`all` runs every check. The tests are in `test_checks_more.do`, and section 67
+of the specification describes the checks.
+
 ## 0.55.0
 
 Version 0.55.0 estimates elasticities from a country's own data and carries

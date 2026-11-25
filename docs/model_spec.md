@@ -4417,6 +4417,28 @@ have standard deviation 0.061/0.620 and 0.257/0.542 exactly (1e-12), and
 sigmava the uniform spread's; Latin hypercube normal draws of one element with
 mean and sd within 0.02 (300 draws); errors.
 
+## 67. Checks of a simulation (from version 0.56.0)
+
+`cge_check, steps(n)`: for the selected simulation (parameters p, solution x),
+solve n points q_k = _cge_par_interp(p0, p, k/n), fixed values x0 + (k/n)(x -
+x0), each from the previous; the largest relative deviation of the last from
+x (floor one; existing variables) must be at most 1e-7. `reverse`: solve with
+p0 and x0 from x; deviation from x0 at most 1e-7. Both need
+M.simclosure[s] equal to the current closure text, else a note and no check.
+`jacobian`: _cge_jexcheck(0 and 1, sim) at the simulation's solution, at most
+1e-6. `roundtrip` (ado): the model is kept (_cge_check_rt_keep), saved with
+cge_save to a temporary file and loaded with cge_use; _cge_check_rt compares
+x0 and simx exactly and solves each simulation with the current closure from
+x0 with its parameters and solution as fixed values (at most 1e-7). `all`:
+homogeneity, perturb(0.05), steps(4), reverse, jacobian, roundtrip. r(failures)
+counts every failure; error 9 if any.
+
+**Tests.** `tests/test_checks_more.do`: tariff removal and a fall in import
+prices on the synthetic SAM (path 7e-13, reversal 1e-14, Jacobian 6e-10, round
+trip exact); nests with emissions and a carbon price with `all`; a stored
+solution changed by 1 per cent fails the path and round-trip checks (1e-2);
+another closure skips the path checks; errors.
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

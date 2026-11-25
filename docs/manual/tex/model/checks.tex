@@ -51,6 +51,30 @@ system is furthest from a solution.
 
 \section{Agreement between implementations}
 
+\section{Checks of a simulation}\label{sec:check-sim}
+
+From version 0.56.0, \manref{cge_check} also checks a stored simulation, with
+the closure under which it was solved:
+\begin{itemize}
+\item \textbf{Path independence.} The shocks are applied in $n$ equal steps,
+parameters $p_k = p^0 + (k/n)(p - p^0)$ and fixed values
+$\bar x_k = x^0 + (k/n)(\bar x - x^0)$, each solution starting the next. A
+well-posed model reaches the simulation's solution whatever the path; a
+different end point signals multiple equilibria or a solution that is not one.
+\item \textbf{Reversal.} Started at the simulation's solution with the base
+parameters and fixed values, the solver must return to the base: the
+equilibrium is locally unique and the model has no memory of the shock.
+\item \textbf{The Jacobian at the solution.} The exact derivatives, evaluated
+where the simulation ended, agree with central differences, for the reduced
+and the full system: a wrong derivative that is harmless at the base can slow
+or mislead Newton's method far from it.
+\item \textbf{Save and use.} The model written to a file and read back has the
+same base and solutions, and each simulation solved again from the base gives
+its solution.
+\end{itemize}
+Deviations are relative to each value, with a floor of one, as in the other
+checks.
+
 The model is implemented three times: in Stata and Mata, in a Python
 reference implementation, and in GAMS. The Python model writes the expected
 results of every test case, and the Stata test suite compares every variable
