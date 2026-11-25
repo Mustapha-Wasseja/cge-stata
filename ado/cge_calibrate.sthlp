@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.51.0  18nov2026}{...}
+{* *! version 0.52.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 22 24 2}{...}
@@ -17,7 +17,7 @@
 {opt for:eignborrowing(#)} {opt exporto:nly(names)} {opt exportd:emand(spec)}
 {opt unemp:loyment(spec)} {opt wagec:urve(spec)} {opt minw:age(spec)} {opt smooth:ing(#)}
 {opt sickd:ays(spec)} {opt sicke:las(spec)} {opt mort:ality(#)} {opt morte:las(#)}
-{opt nest:s(spec)} {opt sigman:est(spec)} {opt sigmaac(spec)}]
+{opt nest:s(spec)} {opt sigman:est(spec)} {opt sigmaac(spec)} {opt factora:broad(spec)}]
 
 
 {title:Description}
@@ -111,6 +111,18 @@ substitutes: each activity is then paid its own price for the commodity
 ({cmd:PXAC}). Give {it:commodity}{cmd::}{it:elasticity} pairs, for example
 {cmd:sigmaac(com_man:2)}, or one value for every commodity produced by more
 than one activity. A value of 1 selects the Cobb-Douglas form.
+
+{phang}
+{opt factorabroad(spec)} (from version 0.52.0; Reference Manual, {it:Factor income paid abroad})
+chooses how each factor's payments to the rest of the world respond. By
+default, {cmd:share}, they are a fixed share of the factor's income, as
+payments to domestic institutions are. With {cmd:foreign} they are fixed in
+foreign currency, as in the IFPRI standard model, and domestic institutions
+share the income left. A weight between 0 and 1 mixes the two: that part of
+the payments moves with factor income and the rest is fixed in foreign
+currency. Give one setting for every factor or {it:factor}{cmd::}{it:setting}
+pairs, for example {cmd:factorabroad(fcap:foreign flabn:0.5)}. The part fixed
+in foreign currency is the parameter {cmd:frow} of {helpb cge_shock}.
 
 {phang}
 {opt incelas(numlist)} and {opt frisch(numlist)} select linear expenditure

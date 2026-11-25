@@ -1,4 +1,4 @@
-*! cge.ado  v0.51.0  2026-11-18
+*! cge.ado  v0.52.0  2026-11-25
 *! cge-stata: computable general equilibrium modelling in Stata
 *! Displays the package version and the available commands
 *!
@@ -9,7 +9,7 @@ program define cge, rclass
     version 13.0
     syntax
 
-    local version "0.51.0"
+    local version "0.52.0"
 
     display as text _n "cge-stata " as result "`version'"
     display as text "Computable general equilibrium modelling in Stata"

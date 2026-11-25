@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.51.0  18nov2026}{...}
+{* *! version 0.52.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 21 23 2}{...}
@@ -48,11 +48,11 @@ mapping; otherwise they are blank. An Excel template also has a sheet
 {cmd:government}, {cmd:savinv}, {cmd:row}, {cmd:dirtax}, {cmd:saltax},
 {cmd:imptax}, {cmd:exptax}, {cmd:acttax}, {cmd:margins}, {cmd:territorial},
 {cmd:marginaccounts}, {cmd:stocks}, {cmd:insurance}, {cmd:vattax}, {cmd:domesticmargins},
-{cmd:importmargins}, {cmd:exportmargins}, {cmd:factortax} or {cmd:factorincometax}
-(from version 0.5.0), in either case; the
+{cmd:importmargins}, {cmd:exportmargins}, {cmd:factortax}, {cmd:factorincometax}
+(from version 0.5.0) or {cmd:splitmargins} (from version 0.52.0), in either case; the
 singular forms {cmd:activity}, {cmd:commodity}, {cmd:factor}, {cmd:household},
 {cmd:enterprise}, {cmd:margin}, {cmd:marginaccount}, {cmd:stock}, {cmd:vat},
-{cmd:domesticmargin}, {cmd:importmargin} and {cmd:exportmargin} are also
+{cmd:domesticmargin}, {cmd:importmargin}, {cmd:exportmargin} and {cmd:splitmargin} are also
 accepted, and several roles are separated by spaces or commas. An Excel
 template's sheet {cmd:roles} lists every entry. VAT shares of the sales tax are not a role: give them with
 {cmd:cge_map using}'s {opt vatshare()} option. An account may have several roles where {cmd:cge_map} allows it:

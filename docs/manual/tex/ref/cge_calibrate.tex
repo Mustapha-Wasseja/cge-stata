@@ -69,6 +69,7 @@ cge_calibrate, sigmava(0.8) sigmaq(`r(values)') sigmat(2)
 \optgroup{Trade}
 \optarg{exporto}{nly}{namelist} & commodities whose domestic output is all exported\\
 \optarg{exportd}{emand}{spec} & elasticities of export demand\\
+\optarg{factora}{broad}{spec} & factor income paid abroad: a share of factor income, fixed in foreign currency or a mix\\
 \optgroup{Labour market}
 \optarg{unemp}{loyment}{spec} & base unemployment rates by factor\\
 \optarg{wagec}{urve}{spec} & wage-curve elasticities by factor\\
@@ -228,6 +229,15 @@ commodities then falls as more is exported, and a shock to \cmd{pwe} shifts
 world demand (\secref{sec:exportdemand}). Without \cmd{exportdemand()}, the
 country is small in world markets: it exports any quantity at a fixed world
 price.
+
+\item[\optarg{factora}{broad}{spec}] (from version 0.52.0) chooses how each
+factor's payments to the rest of the world respond
+(\secref{sec:factor-abroad}): \cmd{share}, the default, a fixed share of the
+factor's income; \cmd{foreign}, fixed in foreign currency, as in the IFPRI
+standard model; or a weight between 0 and 1, the part of the payments that
+moves with factor income. Give one setting for every factor or
+\argu{factor}\cmd{:}\argu{setting} pairs, for example
+\cmd{factorabroad(fcap:foreign flabn:0.5)}.
 \end{optdesc}
 
 \cgesubsec{Labour market}

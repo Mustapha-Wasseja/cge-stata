@@ -4218,6 +4218,75 @@ three corrections are solved for with the same factors (`_cge_slu_solve0`)
 and kept while they lower it. That system is solved to 1e-15; a matrix
 factorised accurately takes the product alone.
 
+## 63. Margins split by market and factor income paid abroad (from version 0.52.0)
+
+**Margins split by market.** A SAM often records a commodity's trade and
+transport margins in one account. Paid per unit of composite supply
+(Section 13.4), they stay outside the Armington choice, and a commodity whose
+f.o.b. exports include margins can export more than it produces, so that its
+exports must be drawn from composite supply. `cge_map, splitmargins(t)`
+divides the margins of account t among the markets of `splitmarkets()`, by
+default domestic sales, imports and exports, at one rate per unit of value
+before margins: domestic sales and exports at producer prices, imports
+including tariffs. With domestic sales and exports among the markets, the
+rate of commodity c over all split accounts is
+
+    r(c) = MG(c) / (QX0(c) + QM0(c) (1 + tm(c))),
+
+since domestic sales and exports at producer prices add to output; exports at
+producer prices are QE0(c) = (SAM(c, row) - SAM(tax_exp, c)) / (1 + r(c)), and
+the margins on domestic sales, imports and exports are r(c) (QX0(c) - QE0(c)),
+r(c) QM0(c) (1 + tm(c)) and r(c) QE0(c). Without exports, the rate applies to
+domestic sales, QX0(c) less exports net of export taxes, and imports. Each
+account t gets the share MG(t, c) / MG(c) of each market. The margins of each
+market go to an internal account `_t_dom`, `_t_imp` or `_t_exp` (the label cut
+to 27 characters), a margin account of that market (Section 13.4) that buys
+services in the proportions of t; a commodity left without domestic sales
+keeps its margins on t, per unit of composite supply, and t stays a margin
+account only if it keeps some. Rounding left by the shares goes to the
+commodity's largest market. A template records the role `splitmargins` for t;
+`splitmarkets()` is given with `cge_map using`.
+
+A commodity with exports is exported from domestic output (CE) when its
+exports net of export taxes and export margins are below its output; before,
+exports including margins at least equal to output made it a commodity
+exported from composite supply (CR), which could not have export margins. The
+GAMS program decides in the same way.
+
+**Factor income paid abroad.** By default factor f's payments to the rest of
+the world are the share shif(row, f) of its income after contributions and
+taxes. `cge_calibrate, factorabroad()` gives each factor a weight w(f) from 0
+to 1 (`share` 1, the default; `foreign` 0): the part 1 - w(f) of the base
+payments, frow(f) = (1 - w(f)) SAM(row, f), is fixed in foreign currency, as
+in the IFPRI standard model (Lofgren et al. 2002), and
+
+    shif(i, f) = (SAM(i, f) - [i = row] frow(f)) / ((1 - tshi(f) - tfy(f)) YF0(f) - frow(f)),
+    YIF(i, f)  = shif(i, f) ((1 - tshi(f) - tfy(f)) YF(f) - frow(f) EXR) + [i = row] frow(f) EXR,
+
+for i other than the insurance fund. Calibration stops if frow takes all of a
+factor's income. With w = 1 for every factor, frow = 0 and the model is that
+of earlier versions. The Jacobian of I2 has the entries
+shif(i, f) frow(f), less frow(f) for the rest of the world, in EXR; they are
+in the pattern whenever the model has factor payments abroad. `frow` is a
+shockable parameter by factor, in foreign currency, grows with
+`foreigngrowth()` in dynamic runs, is saved by `cge_save`, and is written to
+GAMS as `frowin`, which the GAMS program uses in the calibration of shif and
+in EI2.
+
+**Tests.** `tests/test_conventions.do`, on the shipped Malawi SAM: the split
+into three markets brings beverages, whose exports exceed their output, within
+output (no re-exports), passes the Jacobian checks and the model's checks, and
+agrees within 1e-9 with a SAM split in the test and mapped with
+`domesticmargins()`, `importmargins()` and `exportmargins()`; the split into
+two markets likewise, and from a template; `factorabroad(share)`, a weight of
+one and the default give the same model within 1e-12; with
+`factorabroad(fcap:foreign flabn:0.5)` capital's payments over the exchange
+rate equal the base, labour's follow the formula above computed from the
+solution, households' shares apply to the income left, and the Jacobian checks
+pass; errors for the invalid options. Exported to GAMS 54 with the Malawi SAM,
+split margins and mixed payments abroad, GAMS (PATH) agrees within 4.5e-10 in
+the base and 2.5e-11 in a scenario (tools/gams/export_check.do, case `ifpri`).
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

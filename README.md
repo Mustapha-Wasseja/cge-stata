@@ -35,10 +35,12 @@ follows the IFPRI and PEP traditions:
 - trade through a CET function between exports and domestic sales and an
   Armington function between imports and domestic goods, with finite export
   demand, commodities that are only exported, re-exports and margins that
-  differ by market;
+  differ by market, including margins recorded in one account and split
+  among domestic sales, imports and exports;
 - households with Cobb-Douglas or linear expenditure system demand and home
   consumption, enterprises, the government, savings-investment and the rest
-  of the world, with transfers among them;
+  of the world, with transfers among them, and factor income paid abroad as
+  a share of income or fixed in foreign currency;
 - public finance: direct, sales, import, export, activity and factor taxes,
   VAT with input credits, revenue-neutral closures and public debt;
 - factor markets: mobile, activity-specific or unemployed factors, a wage
@@ -158,7 +160,7 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
 
 ## Status
 
-The current version is 0.51.0. Every change, version by version, is listed
+The current version is 0.52.0. Every change, version by version, is listed
 in [CHANGELOG.md](CHANGELOG.md).
 
 | Milestone | Status |

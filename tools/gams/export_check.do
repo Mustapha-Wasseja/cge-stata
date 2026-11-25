@@ -35,7 +35,7 @@ local sigmas sigmava(0.8) sigmaq(2) sigmat(2)
 local cases std closures unemployed mixed inst_les margins territorial sut health vat debt ///
     trade home wagecurve minwage outcomes fquant quota capacity peglimit nodeficit wagefloor swaps ftax ///
     nests nestvat outces user usersets conditions inequalities pairs replace cgenest functions bounds boundscon boxpair ///
-    addterm condsolve
+    addterm condsolve ifpri
 local ncase : word count `cases'
 
 tempname post
@@ -109,6 +109,21 @@ foreach case of local cases {
         quietly cge_calibrate, `sigmas'
         cge_shock pwe, elements(com_agr) scale(1.1)
         cge_shock qinv, scale(1.1)
+    }
+    else if "`case'" == "ifpri" {
+        * IFPRI's 2019 SAM for Malawi, shipped with the package: margins split
+        * by market and factor income paid abroad (version 0.52.0)
+        quietly cge_sam using cge_malawi_sam.csv, clear
+        quietly levelsof Code if substr(Code, 1, 1) == "a", local(acts) clean
+        quietly levelsof Code if substr(Code, 1, 1) == "c", local(coms) clean
+        quietly cge_aggregate, groups(gov: gov dtax) netdiagonal
+        quietly cge_balance, nodisplay
+        quietly cge_map, activities(`acts') commodities(`coms') factors(flabn flabp flabs flnd fcap) ///
+            households(hhdr1 hhdr2 hhdr3 hhdr4 hhdr5 hhdu1 hhdu2 hhdu3 hhdu4 hhdu5 ent) government(gov) ///
+            savinv(si) row(row) dirtax(gov) saltax(stax) imptax(mtax) splitmargins(trc)
+        quietly cge_calibrate, `sigmas' factorabroad(fcap:foreign flabn:0.5)
+        cge_shock ad, elements(amaiz) scale(1.1)
+        cge_shock tm, value(0)
     }
     else if "`case'" == "health" {
         quietly cge_synthetic, clear health

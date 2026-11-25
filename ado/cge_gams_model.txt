@@ -78,9 +78,10 @@ theta(A, C) = SAM(A, C) / QAM0(A);
 QX0(C) = sum(A, SAM(A, C));
 CX(C) = yes$(QX0(C) > tol);
 * Export-only commodities XO (13.3) are chosen by the user
-CR(C) = yes$(exports(C) > tol and QX0(C) - (exports(C) - etax(C)) <= tol and not XO(C));
-CE(C) = yes$(exports(C) > tol and not CR(C));
 EM(C) = sum(TEX, SAM(TEX, C));
+* exports net of export taxes and margins decide (from version 0.52.0)
+CR(C) = yes$(exports(C) > tol and QX0(C) - (exports(C) - etax(C) - EM(C)) <= tol and not XO(C));
+CE(C) = yes$(exports(C) > tol and not CR(C));
 DM(C) = sum(TD, SAM(TD, C));
 IMG(C) = sum(TIM, SAM(TIM, C));
 te(C)$CE(C) = etax(C) / exports(C);
@@ -285,7 +286,8 @@ tshi(F) = sum(SHIS, SAM(SHIS, F)) / YF0(F);
 * Taxes on factor income (from version 0.5.0), taken before distribution
 parameter tfy(AC) "tax rate on factor income";
 tfy(F) = sum(FYTAXS, SAM(FYTAXS, F)) / YF0(F);
-shif(INS, F)$(not SHIS(INS)) = YIF0(INS, F) / ((1 - tshi(F) - tfy(F)) * YF0(F));
+* Factor income paid abroad fixed in foreign currency, frowin (from version 0.52.0)
+shif(INS, F)$(not SHIS(INS)) = (YIF0(INS, F) - frowin(F)$ROWS(INS)) / ((1 - tshi(F) - tfy(F)) * YF0(F) - frowin(F));
 trfr(F) = sum(ROWS, SAM(F, ROWS));
 YI0(D) = sum(AC, SAM(D, AC));
 dtx(D) = sum(DTAXS, SAM(DTAXS, D));
@@ -523,7 +525,8 @@ ET9(C)$(CR(C) and not XRP('T9', C, '0'))..  QER(C) =e= qerbar(C) * (PQ(C) / (EXR
 
 * 5.4 Institutions
 EI1(F)..  YF(F) =e= sum(A$FA(F, A), W(F) * WFDIST(F, A) * QF(F, A)) + trfr(F) * EXR + RENTTO(F) + XADV('I1', F, '0')$XADS('I1', F, '0');
-EI2(INS, F)$(not XRP('I2', INS, F))..  YIF(INS, F) =e= (shif(INS, F) * (1 - tshi(F) - tfy(F)) * YF(F))$(not SHIS(INS))
+EI2(INS, F)$(not XRP('I2', INS, F))..  YIF(INS, F) =e= (shif(INS, F) * ((1 - tshi(F) - tfy(F)) * YF(F) - frowin(F) * EXR))$(not SHIS(INS))
+                               + (frowin(F) * EXR)$ROWS(INS)
                                + (tshi(F) * YF(F))$SHIS(INS) + XADV('I2', INS, F)$XADS('I2', INS, F);
 EI3(D)$(not XRP('I3', D, '0'))..  YI(D) =e= sum(F, YIF(D, F)) + sum(DP$shii(D, DP), shii(D, DP) * (1 - MPS(DP)) * (1 - TINS(DP)) * YI(DP))
                     + trdg(D) * CPI + trdr(D) * EXR + hold(D) * rd * ddebt + RENTTO(D) + XADV('I3', D, '0')$XADS('I3', D, '0');

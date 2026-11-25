@@ -89,3 +89,74 @@ $\V{PM}^0_c = 1 + \V{tm}_c + \sum_{c'} \V{ici}_{c'c}$ enter the Armington shares
 Composite supply $\V{QQ}^0_c$ excludes export margins. A commodity that pays
 domestic, import or export margins must have domestic sales, imports or
 exports respectively.
+
+\section{Margins split by market}\label{sec:margins-split}
+
+Many SAMs record a commodity's trade and transport margins in one account,
+without saying which part is paid on domestic sales, on imports or on
+exports. Paid per unit of composite supply, as with \cmd{marginaccounts()},
+margins then stay outside the choice between imports and domestic goods, and
+a commodity's exports, which the SAM values f.o.b., include margins that its
+output does not: its exports can exceed its output. From version 0.52.0,
+\manref{cge_map}, option \cmd{splitmargins()}, divides the margins of such an
+account among the markets of \cmd{splitmarkets()}, by default all three, at
+one rate per unit of value before margins: domestic sales and exports at
+producer prices, imports including tariffs. This is the assumption that
+treats every market alike when the SAM says nothing more.
+
+With domestic sales and exports among the markets, the margins of commodity
+$c$ over all split accounts, $\V{MG}_c$, are paid at the rate
+\begin{equation*}
+r_c = \frac{\V{MG}_c}{\V{QX}^0_c + \V{QM}^0_c\,(1 + \V{tm}_c)},
+\end{equation*}
+since domestic sales and exports at producer prices add up to output. Exports
+at producer prices are then
+$\V{QE}^0_c = (\SAM(c, row) - \SAM(tax_{exp}, c)) / (1 + r_c)$, the export
+margins $r_c\,\V{QE}^0_c$, the domestic margins
+$r_c\,(\V{QX}^0_c - \V{QE}^0_c)$ and the import margins
+$r_c\,\V{QM}^0_c\,(1 + \V{tm}_c)$. Without exports among the markets,
+$\V{QE}^0_c$ is the f.o.b. value net of export taxes and the rate applies to
+domestic sales and imports. Each split account $t$ gets its share,
+$\V{MG}_{tc} / \V{MG}_c$, of each market's margins.
+
+The margins of each market go to an internal account, \cmd{\_}\argu{t}\cmd{\_dom},
+\cmd{\_imp} or \cmd{\_exp}, which is a margin account of that market
+(section~\ref{sec:margins-market}) and buys margin services in the
+proportions of account $t$; calibration and the equations are those of margins
+by market. A commodity with no domestic sales left, such as one whose exports
+net of their margins still exceed its output, keeps its margins on account $t$,
+per unit of composite supply. A commodity with exports and export margins is
+exported from domestic output whenever its exports, net of export taxes and
+export margins, are below its output; before version 0.52.0 it was required
+to be exported from composite supply when its exports including margins
+reached its output. A template records \cmd{splitmargins} as the role of
+account $t$ (\manref{cge_template}).
+
+\section{Factor income paid abroad}\label{sec:factor-abroad}
+
+Factor income paid to the rest of the world, $\SAM(row, f)$, such as profits
+of foreign-owned firms, is by default a fixed share of the factor's income,
+like the income paid to domestic institutions \eqref{eq:I2}: when capital
+income rises, so do the payments abroad, whatever the exchange rate. The IFPRI
+standard model instead fixes these payments in foreign currency
+\citep{lofgren2002}. From version 0.52.0, \manref{cge_calibrate}, option
+\cmd{factorabroad()}, chooses between the two, or a mix, factor by factor:
+with weight $w_f$, the part $w_f$ of the base payments moves with factor
+income and the rest,
+\begin{equation*}
+\V{frow}_f = (1 - w_f)\,\SAM(row, f),
+\end{equation*}
+is fixed in foreign currency. Institutions share the factor income left:
+\begin{equation*}
+\V{shif}_{if} = \frac{\SAM(i, f) - [i = row]\,\V{frow}_f}{(1 - \V{tshi}_f - \V{tfy}_f)\,\V{YF}^0_f - \V{frow}_f},
+\end{equation*}
+and equation \eqref{eq:I2} becomes, for $i \ne shi$,
+\begin{equation*}
+\V{YIF}_{if} = \V{shif}_{if}\,\bigl((1 - \V{tshi}_f - \V{tfy}_f)\,\V{YF}_f - \V{frow}_f\,\V{EXR}\bigr)
+  + [i = row]\,\V{frow}_f\,\V{EXR}.
+\end{equation*}
+With $w_f = 1$, the default (\cmd{share}), $\V{frow}_f = 0$ and the model is
+that of earlier versions; with $w_f = 0$ (\cmd{foreign}) the payments are fixed
+in foreign currency. $\V{frow}_f$ is a parameter of \manref{cge_shock}, for
+example to study higher repatriation of profits, and grows with foreign
+amounts in dynamic runs (\cmd{foreigngrowth()}).

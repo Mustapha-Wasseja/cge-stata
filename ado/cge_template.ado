@@ -72,6 +72,7 @@ program define _cge_roles_data
         "domesticmargins|a margin account paid per unit of domestic sales" ///
         "importmargins|a margin account paid per unit of imports" ///
         "exportmargins|a margin account paid per unit of exports" ///
+        "splitmargins|a margin account whose margins are split between domestic sales and imports at one rate per unit" ///
         "factortax|an account of taxes on the use of a factor; the pair column names the factor" ///
         "factorincometax|the account of taxes on factor income" ///
         "(blank)|no role: allowed only for an account without flows" ///

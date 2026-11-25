@@ -5,6 +5,37 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.52.0
+
+Version 0.52.0 adds two conventions of the IFPRI standard model that SAMs
+often need: margins recorded in one account, split among markets, and factor
+income paid abroad fixed in foreign currency.
+
+**Margins split by market.** `cge_map, splitmargins()` divides the margins of
+an account among domestic sales, imports and exports (`splitmarkets()` chooses
+the markets) at one rate per unit of value before margins: domestic sales and
+exports at producer prices, imports including tariffs. Each market's margins
+go to an internal margin account of that market, so the margins enter the
+choice between imports and domestic goods, and exports at producer prices
+exclude their margins. A SAM whose exports of a commodity exceed its output
+because the f.o.b. value includes margins, such as beverages in the Malawi SAM
+shipped with the package, then calibrates with those exports drawn from
+domestic output. A commodity is now exported from domestic output whenever its
+exports net of export taxes and export margins are below its output (before,
+exports including margins were compared with output). Templates record the
+role `splitmargins`.
+
+**Factor income paid abroad.** `cge_calibrate, factorabroad()` sets, factor by
+factor, whether payments to the rest of the world are a share of the factor's
+income (`share`, the default and the model of earlier versions), fixed in
+foreign currency (`foreign`), or a mix (a weight from 0 to 1). The part fixed in
+foreign currency is the new parameter `frow`, which `cge_shock` can change, for
+example to study higher repatriation of profits.
+
+Both conventions are written to GAMS by `cge_gams`; GAMS agrees within 5e-10.
+The tests are in `test_conventions.do`, and section 63 of the specification
+describes them.
+
 ## 0.51.0
 
 Version 0.51.0 ships a real SAM to work with, reads SAM files as they are

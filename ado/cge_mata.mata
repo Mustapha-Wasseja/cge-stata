@@ -69,6 +69,9 @@ struct cge_par {
     // (from version 0.5.0)
     real matrix    tf
     real colvector tfy
+    // factor income paid abroad (from version 0.52.0): the part fixed in
+    // foreign currency, by factor; the rest is a share of factor income
+    real colvector frow
     // nests of value added (from version 0.5.1): shares of the nests at the
     // top of value added and their efficiency (nest x activity), shares of
     // commodities within their nests (commodity x activity), and the
@@ -295,7 +298,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.51.0")
+    return("0.52.0")
 }
 
 // =====================================================================
@@ -1201,7 +1204,7 @@ string rowvector _cge_role_options()
     return(("activities", "commodities", "factors", "households", "enterprises", "government",
             "savinv", "row", "dirtax", "saltax", "imptax", "exptax", "acttax", "margins",
             "territorial", "marginaccounts", "stocks", "insurance", "vattax", "domesticmargins",
-            "importmargins", "exportmargins", "factortax", "factorincometax"))
+            "importmargins", "exportmargins", "factortax", "factorincometax", "splitmargins"))
 }
 
 // A role entry in standard form: the cge_map options it names, in the order
@@ -1214,7 +1217,7 @@ string scalar _cge_role_norm(string scalar cell, string scalar account)
     opts = _cge_role_options()
     sing = ("activity", "commodity", "factor", "household", "enterprise", "", "", "", "", "", "",
             "", "", "margin", "", "marginaccount", "stock", "", "vat", "domesticmargin", "importmargin",
-            "exportmargin", "", "")
+            "exportmargin", "", "", "splitmargin")
     tok = tokens(strlower(subinstr(cell, ",", " ")))
     has = J(1, cols(opts), 0)
     for (k = 1; k <= cols(tok); k++) {
@@ -1227,6 +1230,87 @@ string scalar _cge_role_norm(string scalar cell, string scalar account)
     }
     if (!max(has)) return("")
     return(invtokens(select(opts, has)))
+}
+
+// Factor income paid abroad (from version 0.52.0): the weights of the
+// payments that move with factor income, by factor, from factorabroad():
+// share (1, the default), foreign (0), or factor:weight pairs
+real colvector _cge_fab_weights(string scalar spec, string colvector F)
+{
+    string rowvector tok
+    real colvector w, idx
+    real scalar k, p, v
+    string scalar a, b
+    w = J(rows(F), 1, 1)
+    tok = tokens(strlower(subinstr(spec, ",", " ")))
+    for (k = 1; k <= cols(tok); k++) {
+        p = strpos(tok[k], ":")
+        if (p == 0) {
+            a = ""
+            b = tok[k]
+        }
+        else {
+            a = substr(tok[k], 1, p - 1)
+            b = substr(tok[k], p + 1, .)
+        }
+        if (b == "share") v = 1
+        else if (b == "foreign") v = 0
+        else {
+            v = strtoreal(b)
+            if (v >= . | v < 0 | v > 1) _cge_fail("factorabroad(): " + tok[k] + " is not share, foreign or a weight from 0 to 1", 198)
+        }
+        if (a == "") w = J(rows(F), 1, v)
+        else {
+            idx = selectindex(strlower(F) :== a)
+            if (rows(idx) == 0) _cge_fail("factorabroad(): " + a + " is not a factor", 198)
+            w[idx] = J(rows(idx), 1, v)
+        }
+    }
+    return(w)
+}
+
+// The part of factor income paid abroad fixed in foreign currency; zero for
+// models calibrated before version 0.52.0
+real colvector _cge_frow(struct cge_model scalar M, struct cge_par scalar p)
+{
+    if (rows(p.frow) != M.nF) return(J(M.nF, 1, 0))
+    return(p.frow)
+}
+
+// Whether the factor income equations depend on the exchange rate: payments
+// abroad, as shares or fixed in foreign currency
+real scalar _cge_fab_any(struct cge_model scalar M, struct cge_par scalar p)
+{
+    if (any(_cge_frow(M, p) :!= 0)) return(1)
+    if (rows(p.shif) < M.nD + 2) return(0)
+    return(any(p.shif[M.nD + 2, .] :!= 0))
+}
+
+// Names of the internal accounts of a margin account split by market:
+// domestic sales, imports and exports (from version 0.52.0)
+string rowvector _cge_split_names(string scalar lab)
+{
+    return(("_" + substr(lab, 1, 27)) :+ ("_dom", "_imp", "_exp"))
+}
+
+// Markets of splitmarkets(): flags for domestic sales, imports and exports;
+// all three by default
+real rowvector _cge_split_markets(string scalar spec)
+{
+    string rowvector tok
+    real rowvector mk
+    real scalar k
+    tok = tokens(strlower(spec))
+    if (!cols(tok)) return((1, 1, 1))
+    mk = (0, 0, 0)
+    for (k = 1; k <= cols(tok); k++) {
+        if (anyof(("d", "dom", "domestic", "domesticsales"), tok[k])) mk[1] = 1
+        else if (anyof(("i", "imp", "import", "imports"), tok[k])) mk[2] = 1
+        else if (anyof(("e", "exp", "export", "exports"), tok[k])) mk[3] = 1
+        else _cge_fail("splitmarkets(): " + tok[k] + " is not domestic, imports or exports", 198)
+    }
+    if (mk[3] & !mk[1]) _cge_fail("splitmarkets(): margins on exports need margins on domestic sales too", 198)
+    return(mk)
 }
 
 void _cge_tmpl_add(string colvector role, real colvector idx, string scalar name)
@@ -1244,8 +1328,9 @@ void _cge_template_data()
     struct cge_model scalar M
     string colvector role, pair, labels
     string rowvector taxname
-    real colvector taxidx
+    real colvector taxidx, split, ma
     real scalar n0, k
+    string rowvector nn
 
     M = _cge_load()
     _cge_need(M, "sam")
@@ -1278,7 +1363,20 @@ void _cge_template_data()
         _cge_tmpl_add(role, M.imargins, "margins")
         _cge_tmpl_add(role, M.iterritorial, "territorial")
         if (rows(M.tmkt) != rows(M.iT)) M.tmkt = J(rows(M.iT), 1, 0)
-        _cge_tmpl_add(role, select(M.iT, M.tmkt :== 0), "marginaccounts")
+        // accounts split between domestic sales and imports (from version 0.52.0)
+        split = J(n0, 1, 0)
+        for (k = 1; k <= n0; k++) {
+            nn = _cge_split_names(M.labels[k])
+            if (max((_cge_find(M.labels, nn[1]), _cge_find(M.labels, nn[2]), _cge_find(M.labels, nn[3]))) > n0) split[k] = 1
+        }
+        _cge_tmpl_add(role, selectindex(split), "splitmargins")
+        ma = J(0, 1, .)
+        for (k = 1; k <= rows(M.iT); k++) {
+            if (M.tmkt[k] == 0 & M.iT[k] <= n0) {
+                if (!split[M.iT[k]]) ma = ma \ M.iT[k]
+            }
+        }
+        _cge_tmpl_add(role, ma, "marginaccounts")
         _cge_tmpl_add(role, select(M.iT, M.tmkt :== 1), "domesticmargins")
         _cge_tmpl_add(role, select(M.iT, M.tmkt :== 2), "importmargins")
         _cge_tmpl_add(role, select(M.iT, M.tmkt :== 3), "exportmargins")
@@ -1368,7 +1466,8 @@ pointer(real colvector) colvector _cge_tmpl_members(string colvector L, string m
 }
 
 // Maps the SAM from the template in memory (Section 3)
-void _cge_map_template(string scalar reportfile, real scalar replace, | string scalar vatshare)
+void _cge_map_template(string scalar reportfile, real scalar replace, | string scalar vatshare,
+                       string scalar splitmk)
 {
     struct cge_model scalar M
     string matrix T
@@ -1497,12 +1596,14 @@ void _cge_map_template(string scalar reportfile, real scalar replace, | string s
     cmd = "cge_map,"
     for (o = 1; o <= cols(opts); o++) if (lists[o] != "") cmd = cmd + " " + opts[o] + "(" + lists[o] + ")"
     if (vatshare != "") cmd = cmd + " vatshare(" + vatshare + ")"
+    if (args() < 4) splitmk = ""
+    if (splitmk != "") cmd = cmd + " splitmarkets(" + splitmk + ")"
     if (strlen(cmd) <= 2000) printf("{txt}Mapping from the template:\n{res}%s\n", cmd)
     else printf("{txt}Mapping from the template ({res}%f{txt} accounts)\n", n)
     _cge_map(lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], lists[7], lists[8], lists[9],
              lists[10], lists[11], lists[12], lists[13], lists[14], lists[15], lists[16], lists[17],
              lists[18], reportfile, replace, lists[19], vatshare, lists[20], lists[21], lists[22],
-             lists[23], lists[24])
+             lists[23], lists[24], lists[25], splitmk)
     st_global("r(command)", cmd)
 }
 
@@ -2068,10 +2169,17 @@ void _cge_map(string scalar acts, string scalar coms, string scalar facs, string
               string scalar margins, string scalar territorial, string scalar margacc,
               string scalar stocks, string scalar insurance, string scalar reportfile,
               real scalar replace, | string scalar vattax, string scalar vatshare, string scalar domm,
-              string scalar impm, string scalar expm, string scalar ftaxspec, string scalar fytax)
+              string scalar impm, string scalar expm, string scalar ftaxspec, string scalar fytax,
+              string scalar splitm, string scalar splitmk)
 {
     struct cge_model scalar M
     real colvector role, iA, iC, imarg, iterr, istk, ishi, mapped, restc
+    real colvector isplit, qx, fobn, qd, qmv, hasd, sp, base, wd, wm, we, mg, mr, mgall, rate, qep, res, big
+    real rowvector mk
+    real matrix mkt
+    real scalar tt, tot
+    string rowvector nn
+    string scalar msg
     real rowvector hcons, rest, share
     real scalar ct, at, timp, texp, negsales, negtotal
     real matrix allowed, negok, transfers, S, issues
@@ -2092,6 +2200,8 @@ void _cge_map(string scalar acts, string scalar coms, string scalar facs, string
                 "insurance fund", "VAT account", "unmapped", "factor tax", "factor income tax")
     if (args() < 25) ftaxspec = ""
     if (args() < 26) fytax = ""
+    if (args() < 27) splitm = ""
+    if (args() < 28) splitmk = ""
     // Role codes of the tax accounts, and the entries of M.rewritten for taxes
     // paid directly to the government (VAT from version 0.3.1)
     taxrole = (8 \ 9 \ 10 \ 11 \ 12 \ 16)
@@ -2115,6 +2225,11 @@ void _cge_map(string scalar acts, string scalar coms, string scalar facs, string
     k = rows(M.iT)
     M.iT = M.iT \ _cge_lookup(M, expm, "export margin account")
     M.tmkt = M.tmkt \ J(rows(M.iT) - k, 1, 3)
+    // Margin accounts split between domestic sales and imports (from version 0.52.0)
+    isplit = _cge_lookup(M, splitm, "margin account to split")
+    for (k = 1; k <= rows(isplit); k++) {
+        if (anyof(M.iT, isplit[k])) _cge_fail("splitmargins(): " + M.labels0[isplit[k]] + " is also given another margin role", 198)
+    }
     M.igov = _cge_lookup(M, gov, "government")
     M.isav = _cge_lookup(M, sav, "savings-investment")
     M.irow = _cge_lookup(M, row, "rest of world")
@@ -2268,6 +2383,89 @@ void _cge_map(string scalar acts, string scalar coms, string scalar facs, string
         S[M.igov, taxidx[2]] = S[M.igov, taxidx[2]] - x
         taxidx[6] = nacc + 1
         M.rewritten[12] = x
+    }
+    // Margins split by market (from version 0.52.0; model_spec.md, 13.4). The
+    // margins a commodity pays to a split account are divided among the
+    // markets of splitmarkets() (by default domestic sales, imports and
+    // exports) at one rate per unit of value before margins: domestic sales
+    // and exports at producer prices, imports including tariffs. Each market
+    // gets an internal margin account, _<account>_dom, _imp or _exp. With
+    // exports among the markets, the rate is the commodity's margins over its
+    // output plus imports, and its exports at producer prices are their f.o.b.
+    // value, net of export taxes, divided by one plus the rate. A commodity
+    // left without domestic sales keeps its margins on the account, per unit
+    // of composite supply. The services each account buys are divided in
+    // proportion to the margins it collects.
+    if (rows(isplit)) {
+        tol = 1e-9 * max((1, max(abs(S))))
+        mk = _cge_split_markets(splitmk)
+        qx = colsum(S[M.iA, M.iC])'
+        fobn = S[M.iC, M.irow] - (taxidx[4] ? S[taxidx[4], M.iC']' : J(rows(M.iC), 1, 0))
+        for (k = 1; k <= rows(M.iT); k++) if (M.tmkt[k] == 3) fobn = fobn - S[M.iT[k], M.iC']'
+        qmv = mk[2] :* (S[M.irow, M.iC']' + (taxidx[3] ? S[taxidx[3], M.iC']' : J(rows(M.iC), 1, 0)))
+        mgall = J(rows(M.iC), 1, 0)
+        for (k = 1; k <= rows(isplit); k++) mgall = mgall + S[isplit[k], M.iC']'
+        if (mk[3]) {
+            base = qx + qmv
+            rate = mgall :/ (base + (base :<= tol))
+            qep = fobn :/ (1 :+ rate)
+        }
+        else {
+            qep = fobn
+        }
+        qd = mk[1] :* (qx - qep)
+        hasd = (qd :> tol)
+        // commodities whose margins are split: domestic sales, or no domestic
+        // output and imports carrying margins
+        sp = hasd :| ((qx :<= tol) :& (qmv :> tol))
+        if (!mk[1]) sp = (qmv :> tol)
+        base = hasd :* qd + qmv + (mk[3] :* hasd :* qep)
+        wd = sp :* hasd :* qd :/ (base + (1 :- sp))
+        wm = sp :* qmv :/ (base + (1 :- sp))
+        we = sp :* mk[3] :* hasd :* qep :/ (base + (1 :- sp))
+        for (k = 1; k <= rows(isplit); k++) {
+            tt = isplit[k]
+            nn = _cge_split_names(labels[tt])
+            for (j = 1; j <= 3; j++) {
+                if (_cge_find(labels, nn[j])) _cge_fail("the SAM already has an account named " + nn[j], 198)
+            }
+            mg = S[tt, M.iC']'
+            tot = sum(S[tt, .])
+            if (abs(tot) <= tol) _cge_fail("splitmargins(): " + labels[tt] + " collects no margins", 459)
+            if (abs(tot - sum(mg)) > tol) {
+                _cge_fail("splitmargins(): " + labels[tt] + " may receive payments only from commodities", 459)
+            }
+            mkt = (mg :* wd, mg :* wm, mg :* we)
+            mr = mg - rowsum(mkt)
+            mr = mr :* (abs(mr) :> tol)
+            // rounding left by the shares goes to the commodity's largest market
+            res = (mg - rowsum(mkt) - mr) :* sp
+            big = (wd :>= wm) :& (wd :>= we)
+            mkt = mkt + res :* (big, (1 :- big) :* (wm :>= we), (1 :- big) :* (wm :< we))
+            msg = ""
+            for (j = 1; j <= 3; j++) {
+                if (max(abs(mkt[., j])) <= 0) continue
+                nacc = rows(labels)
+                S = (S, J(nacc, 1, 0)) \ J(1, nacc + 1, 0)
+                labels = labels \ nn[j]
+                S[nacc + 1, M.iC'] = mkt[., j]'
+                S[|1, nacc + 1 \ nacc, nacc + 1|] = S[|1, tt \ nacc, tt|] * (sum(mkt[., j]) / tot)
+                M.iT = M.iT \ (nacc + 1)
+                M.tmkt = M.tmkt \ j
+                msg = msg + sprintf("{res}%g{txt} %s (%s), ", sum(mkt[., j]),
+                                    ("on domestic sales", "on imports", "on exports")[j], nn[j])
+            }
+            nacc = rows(labels)
+            S[tt, M.iC'] = mr'
+            S[|1, tt \ nacc, tt|] = S[|1, tt \ nacc, tt|] * (sum(mr) / tot)
+            if (max(abs(mr)) > 0) {
+                M.iT = M.iT \ tt
+                M.tmkt = M.tmkt \ 0
+                msg = msg + sprintf("{res}%g{txt} kept per unit of composite supply for %s, ", sum(mr),
+                                    invtokens(select(labels[M.iC], mr :!= 0)'))
+            }
+            printf("{txt}Margins of %s split at one rate per unit: %s\n", labels[tt], substr(msg, 1, strlen(msg) - 2))
+        }
     }
     M.labels = labels
     M.S = S
@@ -2856,7 +3054,9 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     rent = _cge_rentvec(M, p, RM, RE, RA, QM, QE, PA, QA, pwe, EXR)
     _cge_put(M, L, R, K, record, "I1", YF, rowsum(wage :* QF) + p.trfr :* EXR + rent[|1 \ M.nF|], oneF)
     // Health insurance contributions are taken before factor income is distributed
-    yif = p.shif :* ((1 :- p.tshi :- p.tfy) :* YF)'
+    // Payments abroad fixed in foreign currency, frow (from version 0.52.0)
+    yif = p.shif :* ((1 :- p.tshi :- p.tfy) :* YF - _cge_frow(M, p) :* EXR)'
+    yif[M.nD + 2, .] = yif[M.nD + 2, .] + (_cge_frow(M, p) :* EXR)'
     if (M.ishi) yif[M.nI, .] = (p.tshi :* YF)'
     _cge_put(M, L, R, K, record, "I2", YIF, yif, J(M.nI, M.nF, 1))
     _cge_put(M, L, R, K, record, "I3", YI,
@@ -3185,7 +3385,7 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
                     string scalar s_xo, string scalar s_ed, string scalar s_un, string scalar s_wc,
                     string scalar s_mw, string scalar s_mu, string scalar s_sick, string scalar s_sickel,
                     string scalar s_mort, string scalar s_mortel, string scalar s_nest, string scalar s_nsig,
-                    string scalar s_ac)
+                    string scalar s_ac, string scalar s_fab)
 {
     struct cge_model scalar M
     struct cge_par scalar p
@@ -3204,7 +3404,7 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
     real colvector QAM0, cxe, ced, cdo, cq, eqo, netx, EMc, DMc, IMc, MGq, PDD0, etae, sel, cand
     real matrix VE, VN0
     real colvector mc, mn, pr, qq, vv
-    real scalar nT, g, eff
+    real scalar nT, g, eff, irw
     real scalar n, nC, nF, nH, tol, k, r, ratio, total, maxres, YSHI0
 
     M = _cge_load()
@@ -3214,7 +3414,7 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
     // with other elasticities
     M.calargs = (s_va, s_q, s_t, fqname, s_ie, s_fr, s_a, s_hc, s_hf, s_he, s_vc, s_debt, s_int,
                  s_hold, s_borrow, s_xo, s_ed, s_un, s_wc, s_mw, s_mu, s_sick, s_sickel, s_mort, s_mortel,
-                 s_nest, s_nsig, s_ac)
+                 s_nest, s_nsig, s_ac, s_fab)
     S = M.S
     n = M.n
     nC = M.nC
@@ -3287,7 +3487,7 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
                  "exportonly(): exports, net of export taxes and margins, must equal domestic output for", 459)
     // Exports at least as large as domestic output are drawn from composite
     // supply (CR, T9); other exports come from domestic output (CE, T1-T2)
-    cr = exported :* ((QX0 - (exports - etax)) :<= tol) :* (1 :- cxe)
+    cr = exported :* ((QX0 - netx) :<= tol) :* (1 :- cxe)
     _cge_fail_if(cr :* (abs(etax) :> tol), M.labels[M.iC],
                  "export tax recorded on a commodity whose exports are at least its domestic output (give it in exportonly() if all its output is exported)", 459)
     _cge_fail_if(cr :* (abs(EMc) :> tol), M.labels[M.iC],
@@ -3493,7 +3693,20 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
         if (max(p.tshi + p.tfy) >= 1) _cge_fail("health insurance contributions and taxes take all the income of a factor", 459)
     }
     else p.tshi = J(nF, 1, 0)
-    p.shif = YIF0 :/ ((1 :- p.tshi :- p.tfy) :* YF0)'
+    // Factor income paid abroad (from version 0.52.0; model_spec.md, 7.5):
+    // with factorabroad(), the part 1 - w of each factor's payments abroad is
+    // fixed in foreign currency, frow, and the shares of the institutions
+    // apply to factor income less frow; w = 1 by default
+    irw = M.nH + M.nE + 2
+    p.frow = (1 :- _cge_fab_weights(s_fab, M.F)) :* YIF0[irw, .]'
+    if (max((1 :- p.tshi :- p.tfy) :* YF0 - p.frow) <= 0 & max(abs(p.frow)) > 0) {
+        _cge_fail("factorabroad(): payments abroad fixed in foreign currency take all the income of a factor", 459)
+    }
+    _cge_fail_if(((1 :- p.tshi :- p.tfy) :* YF0 - p.frow :<= tol) :* (abs(p.frow) :> tol), M.F,
+                 "factorabroad(): payments abroad fixed in foreign currency take all the income of", 459)
+    YIF0[irw, .] = YIF0[irw, .] - p.frow'
+    p.shif = YIF0 :/ ((1 :- p.tshi :- p.tfy) :* YF0 - p.frow)'
+    YIF0[irw, .] = YIF0[irw, .] + p.frow'
     if (M.ishi) p.shif[M.nI, .] = J(1, nF, 0)
     p.trfr = _cge_sub(S, M.iF, M.irow)
     YI0 = rowsum(S[iD, .])
@@ -4651,6 +4864,7 @@ real matrix _cge_par_get(struct cge_par scalar p, string scalar name)
     if (name == "trdg") return(p.trdg)
     if (name == "trdr") return(p.trdr)
     if (name == "trfr") return(p.trfr)
+    if (name == "frow") return(rows(p.frow) == rows(p.trfr) ? p.frow : J(rows(p.trfr), 1, 0))
     if (name == "trgr") return(p.trgr)
     if (name == "trrg") return(p.trrg)
     if (name == "tshi") return(p.tshi)
@@ -4691,6 +4905,7 @@ void _cge_par_set(struct cge_par scalar p, string scalar name, real matrix v)
     else if (name == "trdg") p.trdg = v
     else if (name == "trdr") p.trdr = v
     else if (name == "trfr") p.trfr = v
+    else if (name == "frow") p.frow = v
     else if (name == "trgr") p.trgr = v
     else if (name == "trrg") p.trrg = v
     else if (name == "tshi") p.tshi = v
@@ -4813,7 +5028,7 @@ void _cge_shock(string scalar target, string scalar elems, string scalar mode, r
         printf("{txt}Parameter {res}tf{txt} changed for %f factor(s)\n", rows(idx))
         return
     }
-    else if (anyof(("trfr", "tshi", "af", "tfy"), target)) {
+    else if (anyof(("trfr", "frow", "tshi", "af", "tfy"), target)) {
         idx = _cge_elements(M.F, elems, "factors")
     }
     else if (anyof(("trgr", "trrg", "trshi", "trshir", "rd", "rf", "ddebt", "fdebt"), target)) {
@@ -4849,7 +5064,7 @@ void _cge_shock_var(struct cge_model scalar M, string scalar target, string scal
     k = _cge_vidx(M, target)
     if (k == 0 & _cge_sa(M)) _cge_fail(target + " is not a user parameter or a variable of the model", 198)
     if (k == 0) {
-        _cge_fail(target + " is not a shockable parameter (tm te tq ta tv kappa pwm pwe ad af qg qinv trdg trdr trfr trgr trrg tshi qshi trshi trshir rd rf ddebt fdebt qlf wmin wref sick mort tf tfy) or model variable", 198)
+        _cge_fail(target + " is not a shockable parameter (tm te tq ta tv kappa pwm pwe ad af qg qinv trdg trdr trfr frow trgr trrg tshi qshi trshi trshir rd rf ddebt fdebt qlf wmin wref sick mort tf tfy) or model variable", 198)
     }
     set = M.vset[k]
     if (set == "") {
@@ -6821,6 +7036,8 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
     e = (1::nI * nF)
     _cge_sp(M, rowid, boff, pr, pc, "I2", e, "YIF", e)
     _cge_sp(M, rowid, boff, pr, pc, "I2", e, "YF", mod(e :- 1, nF) :+ 1)
+    // factor income paid abroad (from version 0.52.0)
+    if (_cge_fab_any(M, p)) _cge_sp(M, rowid, boff, pr, pc, "I2", e, "EXR", 1)
     _cge_sp_same(M, rowid, boff, pr, pc, "I3", "YI")
     for (f = 1; f <= nF; f++) _cge_sp(M, rowid, boff, pr, pc, "I3", cD, "YIF", (cD :- 1) :* nF :+ f)
     for (k = 1; k <= nD; k++) {
@@ -8046,6 +8263,13 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     if (M.ishi) coef[nI, .] = p.tshi'
     _cge_jd(M, T, bo, "I2", eIF, "YIF", eIF, 1)
     _cge_jd(M, T, bo, "I2", eIF, "YF", _cge_coli(nI, nF), -coef)
+    // payments abroad fixed in foreign currency (from version 0.52.0)
+    if (any(_cge_frow(M, p) :!= 0)) {
+        tmp = p.shif :* (J(nI, 1, 1) * _cge_frow(M, p)')
+        tmp[M.nD + 2, .] = tmp[M.nD + 2, .] - _cge_frow(M, p)'
+        if (M.ishi) tmp[nI, .] = J(1, nF, 0)
+        _cge_jd(M, T, bo, "I2", eIF, "EXR", J(nI, nF, 1), tmp)
+    }
     tmp = I(nD) - p.shii :* (J(nD, 1, 1) * ((1 :- MPS) :* (1 :- TINS))')
     _cge_nzv(tmp, i, j, v)
     _cge_jd(M, T, bo, "I3", i, "YI", j, v)
@@ -12069,6 +12293,7 @@ void _cge_param_list(struct cge_model scalar M, struct cge_par scalar p, string 
     _cge_padd(keys, val, "shir", p.shir, M.D, none);   _cge_padd(keys, val, "trdg", p.trdg, M.D, none)
     _cge_padd(keys, val, "trdr", p.trdr, M.D, none);   _cge_padd(keys, val, "hc", p.hc, M.H, none)
     _cge_padd(keys, val, "trfr", p.trfr, M.F, none);   _cge_padd(keys, val, "tshi", p.tshi, M.F, none)
+    _cge_padd(keys, val, "frow", _cge_frow(M, p), M.F, none)
     _cge_padd(keys, val, "af", p.af, M.F, none);       _cge_padd(keys, val, "etah", p.etah, M.F, none)
     _cge_padd(keys, val, "hold", p.hold, M.D, none)
     _cge_padd(keys, val, "inlf", p.inlf, M.F, none);   _cge_padd(keys, val, "qlf", p.qlf, M.F, none)
@@ -12597,6 +12822,7 @@ void _cge_dyn_grow(struct cge_model scalar M, struct cge_dyn scalar D, real scal
     M.p.trshi = M.p.trshi * (1 + D.ggov)
     M.p.trdr = M.p.trdr :* (1 + D.gfor)
     M.p.trfr = M.p.trfr :* (1 + D.gfor)
+    M.p.frow = _cge_frow(M, M.p) :* (1 + D.gfor)
     M.p.trgr = M.p.trgr * (1 + D.gfor)
     M.p.trrg = M.p.trrg * (1 + D.gfor)
     M.p.trshir = M.p.trshir * (1 + D.gfor)
@@ -15616,13 +15842,14 @@ void _cge_sens_calibrate(real scalar d)
     _cge_sens_values(G, d, va, q, t, a)
     // Options of the last calibration; models calibrated before version 0.3.1
     // stored ten of them, before 0.3.3 seventeen, before 0.3.4 twenty-one,
-    // before 0.5.1 twenty-five and before 0.5.2 twenty-seven
+    // before 0.5.1 twenty-five, before 0.5.2 twenty-seven and before 0.52.0
+    // twenty-eight
     c = G.calargs
-    if (cols(c) < 28) c = c, J(1, 28 - cols(c), "")
+    if (cols(c) < 29) c = c, J(1, 29 - cols(c), "")
     _cge_calibrate(_cge_numlist(va), _cge_numlist(q), _cge_numlist(t), c[4], c[5], c[6],
                    (c[7] == "" & !anyof(G.vary, "a") ? "" : _cge_numlist(a)), c[8], c[9], c[10],
                    c[11], c[12], c[13], c[14], c[15], c[16], c[17], c[18], c[19], c[20], c[21],
-                   c[22], c[23], c[24], c[25], c[26], c[27], c[28])
+                   c[22], c[23], c[24], c[25], c[26], c[27], c[28], c[29])
     M = _cge_load()
     // Swaps (version 0.4.5) are kept
     M.swfix = Mold.swfix
@@ -20909,6 +21136,8 @@ void _cge_gams_data(struct cge_model scalar M, string scalar fn)
     // output from several activities (from version 0.5.2): 0 for perfect substitutes
     _cge_gpar(fh, "sigac", M.C, p.sac)
     _cge_gpar(fh, "eta", M.F, p.etah)
+    // factor income paid abroad fixed in foreign currency (from version 0.52.0)
+    _cge_gpar(fh, "frowin", M.F, _cge_frow(M, p))
     // LES: income elasticities by commodity, Frisch parameters by household;
     // home goods take the elasticity of the activity's paired commodity
     les = (c[5] != "" | c[6] != "")
@@ -20967,7 +21196,8 @@ string matrix _cge_gams_params()
     return(("tm", "tm", "C") \ ("te", "te", "C") \ ("tq", "tq", "C") \ ("ta", "ta", "A") \
            ("tv", "tv", "C") \ ("kappa", "kappa", "A") \ ("pwm", "pwm", "C") \ ("pwe", "pwe", "C") \
            ("ad", "ad", "A") \ ("af", "af", "F") \ ("qg", "qgbar", "C") \ ("qinv", "qinvbar", "C") \
-           ("trdg", "trdg", "D") \ ("trdr", "trdr", "D") \ ("trfr", "trfr", "F") \ ("trgr", "trgr", "") \
+           ("trdg", "trdg", "D") \ ("trdr", "trdr", "D") \ ("trfr", "trfr", "F") \ ("frow", "frowin", "F") \
+           ("trgr", "trgr", "") \
            ("trrg", "trrg", "") \ ("tshi", "tshi", "F") \ ("qshi", "qshibar", "C") \ ("trshi", "trshi", "") \
            ("trshir", "trshir", "") \ ("rd", "rd", "") \ ("rf", "rf", "") \ ("ddebt", "ddebt", "") \
            ("fdebt", "fdebt", "") \ ("qlf", "qlf", "F") \ ("wmin", "wmin", "F") \ ("wref", "wref", "F") \
@@ -33951,6 +34181,7 @@ void _cge_par_write(real scalar fh, struct cge_par scalar p, string scalar prefi
     _cge_io_put(fh, prefix + "bmu", p.bmu)
     _cge_io_put(fh, prefix + "tf", p.tf)
     _cge_io_put(fh, prefix + "tfy", p.tfy)
+    _cge_io_put(fh, prefix + "frow", p.frow)
     _cge_io_put(fh, prefix + "dvn", p.dvn)
     _cge_io_put(fh, prefix + "an", p.an)
     _cge_io_put(fh, prefix + "dce", p.dce)
@@ -34068,6 +34299,7 @@ real scalar _cge_par_member(struct cge_par scalar p, string scalar name, transmo
     else if (name == "bmu") p.bmu = (rows(v) * cols(v) == 0 ? . : v)
     else if (name == "tf") p.tf = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "tfy") p.tfy = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
+    else if (name == "frow") p.frow = (rows(v) * cols(v) == 0 ? J(0, 1, .) : v)
     else if (name == "dvn") p.dvn = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "an") p.an = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)
     else if (name == "dce") p.dce = (rows(v) * cols(v) == 0 ? J(0, 0, .) : v)

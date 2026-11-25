@@ -1,4 +1,4 @@
-*! cge_map.ado  v0.5.0  2026-10-21
+*! cge_map.ado  v0.52.0  2026-11-25
 *! cge-stata: assign SAM accounts to model roles
 *! Checks the SAM against the flows the model represents (model_spec.md, 7.0);
 *! the roles may be read from a template (docs/sam_tools.md, Section 3)
@@ -17,20 +17,21 @@ program define cge_map, rclass
         marginaccounts(namelist) stocks(namelist) insurance(name)                  ///
         dirtax(name) saltax(name) imptax(name) exptax(name) acttax(name)           ///
         vattax(name) VATShare(string) DOMESTICmargins(namelist) IMPORTmargins(namelist) ///
-        EXPORTmargins(namelist) FACTORTax(string) FACTORINCometax(name) SHEET(string) report(string) replace]
+        EXPORTmargins(namelist) SPLITmargins(namelist) SPLITMARKets(string) FACTORTax(string) FACTORINCometax(name) SHEET(string) report(string) replace]
 
     _cge_load
     local roles `activities'`commodities'`factors'`households'`government'`savinv'`row'
     local roles `roles'`enterprises'`margins'`territorial'`marginaccounts'`stocks'`insurance'
     local roles `roles'`dirtax'`saltax'`imptax'`exptax'`acttax'`vattax'
-    local roles `roles'`domesticmargins'`importmargins'`exportmargins'`factortax'`factorincometax'
+    local roles `roles'`domesticmargins'`importmargins'`exportmargins'`splitmargins'`factortax'`factorincometax'
     if `"`using'"' != "" {
         if "`roles'" != "" {
             display as error "with a template, give no role options"
             exit 198
         }
         _cge_tmpl using `"`using'"', sheet(`"`sheet'"')
-        mata: _cge_map_template(`"`report'"', ("`replace'" != ""), strtrim(st_local("vatshare")))
+        mata: _cge_map_template(`"`report'"', ("`replace'" != ""), strtrim(st_local("vatshare")), ///
+            strtrim(st_local("splitmarkets")))
         return add
         exit
     }
@@ -49,6 +50,7 @@ program define cge_map, rclass
         "`saltax'", "`imptax'", "`exptax'", "`acttax'", "`margins'",                ///
         "`territorial'", "`marginaccounts'", "`stocks'", "`insurance'",             ///
         `"`report'"', ("`replace'" != ""), "`vattax'", strtrim(st_local("vatshare")),     ///
-        "`domesticmargins'", "`importmargins'", "`exportmargins'", st_local("factortax"), "`factorincometax'")
+        "`domesticmargins'", "`importmargins'", "`exportmargins'", st_local("factortax"), "`factorincometax'", ///
+        "`splitmargins'", strtrim(st_local("splitmarkets")))
     return add
 end

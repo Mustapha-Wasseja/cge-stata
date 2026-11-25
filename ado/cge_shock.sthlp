@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.7.1  26oct2026}{...}
+{* *! version 0.52.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 18 20 2}{...}
@@ -41,6 +41,8 @@ accumulate until {cmd:cge_shock, reset} restores all base values.
 {p2col:{cmd:trdg}}government transfers to households and enterprises (real terms){p_end}
 {p2col:{cmd:trdr}}transfers from the rest of the world to households and enterprises (foreign currency), for example donor funding of a non-profit institution mapped as a household{p_end}
 {p2col:{cmd:trfr}}factor income from abroad (factors; foreign currency){p_end}
+{p2col:{cmd:frow}}factor income paid abroad fixed in foreign currency (factors; from version 0.52.0;
+{helpb cge_calibrate}, {opt factorabroad()}), for example profits repatriated abroad{p_end}
 {p2col:{cmd:trgr}}transfers from the rest of the world to the government, for example budget support (foreign currency; no elements){p_end}
 {p2col:{cmd:trrg}}government transfers to the rest of the world (foreign currency; no elements){p_end}
 {p2col:{cmd:tshi}}health insurance contribution rates on factor income (factors){p_end}

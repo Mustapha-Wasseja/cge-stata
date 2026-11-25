@@ -126,6 +126,8 @@ def write_data(model, les: dict | None, path: Path, vat_credit=None, debt: dict 
     # output from several activities (version 0.5.2): 0 for perfect substitutes
     lines.append(param("sigac", S["C"], p["sigma_ac"]))
     lines.append(param("eta", S["F"], p["eta_h"]))
+    # factor income paid abroad fixed in foreign currency (version 0.52.0): none in the reference
+    lines.append(param("frowin", S["F"], [0.0 for f in S["F"]]))
     if les:
         lines.append(param("incel", S["C"], [les["income_elasticities"][c] for c in S["C"]]))
         frisch = les["frisch"]

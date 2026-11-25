@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.51.0  18nov2026}{...}
+{* *! version 0.52.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 16 18 2}{...}
@@ -14,17 +14,17 @@
 {opt households(names)} {opt government(name)} {opt savinv(name)} {opt row(name)}
 [{opt enterprises(names)} {opt marginaccounts(names)} {opt stocks(names)} {opt insurance(name)} {opt margins(names)} {opt territorial(names)} {opt dirtax(name)}
 {opt saltax(name)} {opt imptax(name)} {opt exptax(name)} {opt acttax(name)} {opt vattax(name)} {opt vatshare(spec)} {opt domesticmargins(names)}
-{opt importmargins(names)} {opt exportmargins(names)}
+{opt importmargins(names)} {opt exportmargins(names)} {opt splitmargins(names)} {opt splitmarkets(markets)}
 {opt factortax(account:factor ...)} {opt factorincometax(name)}
 {opt report(filename)} {opt replace}]
 
 {p 8 12 2}
-{cmd:cge_map using} {it:template} [{cmd:,} {opt vatshare(spec)} {opt sheet(string)} {opt report(filename)} {opt replace}]
+{cmd:cge_map using} {it:template} [{cmd:,} {opt vatshare(spec)} {opt splitmarkets(markets)} {opt sheet(string)} {opt report(filename)} {opt replace}]
 
 {pstd}
 Options must be typed in full, except {opt vats:hare()},
 {opt domestic:margins()}, {opt import:margins()}, {opt export:margins()},
-{opt factort:ax()} and {opt factorinc:ometax()}, which may be abbreviated as shown.
+{opt split:margins()}, {opt splitmark:ets()}, {opt factort:ax()} and {opt factorinc:ometax()}, which may be abbreviated as shown.
 
 
 {title:Description}
@@ -113,6 +113,29 @@ Reference Manual, {it:Trade and household extensions}). Domestic buyers then pay
 plus domestic margins; the import price includes import margins; exporters
 receive the world price less export taxes and export margins. A commodity
 paying such margins must have domestic sales, imports or exports respectively.
+
+{phang}
+{opt splitmargins()} (from version 0.52.0; Reference Manual, {it:Margins split by market}) lists
+margin accounts whose margins, recorded together, are divided among
+domestic sales, imports and exports, as the IFPRI standard model has them,
+instead of being paid per unit of composite supply. Each commodity's margins
+are split at one rate per unit of value before margins: domestic sales and
+exports at producer prices, imports including tariffs. With exports among
+the markets, the rate is the commodity's margins over its output plus
+imports, and its exports at producer prices are their f.o.b. value, net of
+export taxes, over one plus the rate; a SAM whose exports of a commodity
+exceed its output, because they include margins, then calibrates with its
+exports drawn from domestic output. Each market's margins go to an internal
+account, {cmd:_}{it:account}{cmd:_dom}, {cmd:_imp} or {cmd:_exp}, which buys
+services in the proportions of the account. A commodity left without domestic
+sales keeps its margins on the account, per unit of composite supply. The
+split is displayed.
+
+{phang}
+{opt splitmarkets(markets)} chooses the markets of {opt splitmargins()}: any
+of {cmd:domestic}, {cmd:imports} and {cmd:exports}, all three by default.
+Margins on exports need margins on domestic sales too. With a template, give
+it after {cmd:using}.
 
 {phang}
 {opt stocks()} lists stock-change accounts: accounts financed by
@@ -260,6 +283,17 @@ represent, which this lists; the example of {helpb cge} maps them:
 
 {phang2}{cmd:. cge_map, activities(`acts') commodities(`coms') factors(flabn flabp flabs flnd fcap) households(hhdr1 hhdr2 hhdr3 hhdr4 hhdr5 hhdu1 hhdu2 hhdu3 hhdu4 hhdu5)}
 {cmd:enterprises(ent) government(gov) savinv(si) row(row) dirtax(dtax) saltax(stax) imptax(mtax) marginaccounts(trc)}{p_end}
+
+{pstd}
+The same SAM with its margins split across domestic sales, imports and exports
+(from version 0.52.0), after the changes of the example of {helpb cge}:
+
+{phang2}{cmd:. cge_aggregate, groups(gov: gov dtax) netdiagonal}{p_end}
+
+{phang2}{cmd:. cge_balance, nodisplay}{p_end}
+
+{phang2}{cmd:. cge_map, activities(`acts') commodities(`coms') factors(flabn flabp flabs flnd fcap) households(hhdr1 hhdr2 hhdr3 hhdr4 hhdr5 hhdu1 hhdu2 hhdu3 hhdu4 hhdu5 ent)}
+{cmd:government(gov) savinv(si) row(row) dirtax(gov) saltax(stax) imptax(mtax) splitmargins(trc)}{p_end}
 
 {pstd}
 From a template, filled in Excel, as in the example of {helpb cge_template}:

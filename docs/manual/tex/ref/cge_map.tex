@@ -84,6 +84,8 @@ Assign the roles from a template
 \optarg{domestic}{margins}{namelist} & margin accounts paid per unit of domestic sales\\
 \optarg{import}{margins}{namelist} & margin accounts paid per unit of imports\\
 \optarg{export}{margins}{namelist} & margin accounts paid per unit of exports\\
+\optarg{split}{margins}{namelist} & margin accounts whose margins are split among domestic sales, imports and exports\\
+\optarg{splitmark}{ets}{markets} & the markets of \cmd{splitmargins()}: \cmd{domestic}, \cmd{imports} and \cmd{exports} by default\\
 \optarg{}{margins}{namelist} & activities whose margins the SAM nets out of their output\\
 \optarg{}{stocks}{namelist} & stock-change accounts, merged into savings-investment\\
 \optarg{}{territorial}{commodity [activity]} & territorial-correction commodity and, optionally, its activity\\
@@ -94,14 +96,16 @@ Assign the roles from a template
 
 \begin{opttable}[\argu{template\_options}]
 \optarg{vats}{hare}{spec} & share of each commodity's sales tax that is VAT\\
+\optarg{splitmark}{ets}{markets} & the markets of accounts with the role \cmd{splitmargins}\\
 \optarg{}{sheet}{sheetname} & worksheet of an Excel template; default \cmd{accounts}, or else the first sheet\\
 \optarg{}{report}{filename} & save every cell that the checks report to a CSV file\\
 \opt{}{replace} & allow \cmd{report()} to overwrite an existing file\\
 \end{opttable}
 
 All options other than \cmd{vatshare()}, \cmd{domesticmargins()},
-\cmd{importmargins()}, \cmd{exportmargins()}, \cmd{factortax()} and
-\cmd{factorincometax()} must be typed in full.
+\cmd{importmargins()}, \cmd{exportmargins()}, \cmd{splitmargins()},
+\cmd{splitmarkets()}, \cmd{factortax()} and \cmd{factorincometax()} must be
+typed in full.
 
 \cgesec{Options}
 
@@ -201,6 +205,21 @@ producer price plus domestic margins, the import price includes import
 margins, and exporters receive the world price less export taxes and export
 margins. A commodity that pays such margins must have domestic sales, imports
 or exports respectively; \manref{cge_calibrate} checks this.
+
+\item[\optarg{split}{margins}{namelist}] (from version 0.52.0) lists margin
+accounts whose margins are recorded together but are to be divided among
+domestic sales, imports and exports, as in the IFPRI standard model
+(\secref{sec:margins-split}). Each commodity's margins are split at one rate
+per unit of value before margins: domestic sales and exports at producer
+prices, imports including tariffs. Each market's margins go to an internal
+margin account of that market, \cmd{\_}\argu{account}\cmd{\_dom}, \cmd{\_imp} or
+\cmd{\_exp}, and the split is displayed. A SAM whose exports of a commodity
+exceed its output because they include margins then calibrates with the
+commodity's exports drawn from domestic output.
+
+\item[\optarg{splitmark}{ets}{markets}] chooses the markets of
+\cmd{splitmargins()}: any of \cmd{domestic}, \cmd{imports} and \cmd{exports},
+all three by default. Margins on exports need margins on domestic sales.
 
 \item[\optarg{}{margins}{namelist}] lists activities, typically trade and
 transport, whose margin revenue the SAM nets out of their output by recording
