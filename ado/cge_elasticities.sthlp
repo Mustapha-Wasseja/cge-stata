@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.6.4  26oct2026}{...}
+{* *! version 0.55.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 25 27 2}{...}
@@ -12,7 +12,14 @@
 {p 8 12 2}
 {cmd:cge_elasticities} [{it:parameter}] [{cmd:using} {it:filename}]
 [{cmd:,} {opt c:ountry(codes)} {opt cat:egory(names)} {opt sou:rce(ids)} {opt id(ids)}
-{opt clear} {opt val:ues} {opt map(spec)} {opt oth:ers(category)}]
+{opt clear} {opt val:ues} {opt map(spec)} {opt oth:ers(category)} {opt unc:ertainty(matname)}]
+
+{pstd}Estimation from data in memory (from version 0.55.0){p_end}
+
+{p 8 12 2}
+{cmd:cge_elasticities estimate} {ifin}{cmd:,} {opt ty:pe(armington|cet|va)} {opt q:uantities(qa qb)} {opt p:rices(pa pb)}
+[{opt el:ement(name)} {opt cont:rols(varlist)} {opt pan:el(varname)} {opt iv(varlist)} {opt dyn:amic} {opt hac(#)}
+{opt st:ore(matname)} {opt l:evel(#)}]
 
 {p 4 4 2}
 {it:parameter} is a {helpb cge_calibrate} option: {cmd:sigmaq}, {cmd:sigmat},
@@ -95,6 +102,36 @@ matches an element, the command stops and lists them. The entries used, their
 definitions and notes are displayed.
 
 {phang}
+{opt uncertainty(matname)} (from version 0.55.0), with {opt values} of {cmd:sigmaq}, {cmd:sigmat} or
+{cmd:sigmava}, stores the value and standard error of the entry used for each
+commodity or activity as rows {it:type}{cmd::}{it:element} of matrix
+{it:matname} ({cmd:q}, {cmd:t} or {cmd:va}), for {helpb cge_sensitivity},
+{opt uncertainty()}; rows of the same name are replaced, and entries without
+a standard error are left out.
+
+{pstd}
+{bf:Estimation.} {cmd:cge_elasticities estimate} (from version 0.55.0; Reference Manual,
+{it:Estimating elasticities}) estimates an elasticity of the model from data in
+memory, such as national accounts or trade series: the log ratio of two
+quantities, {it:qa} over {it:qb}, on the log ratio of their prices. For
+{cmd:type(armington)}, imports and domestic goods, and {cmd:type(va)}, capital
+and labour (with the prices of their services), the price ratio is {it:pb}
+over {it:pa}, since relative demand falls with the relative price; for
+{cmd:type(cet)}, exports and domestic sales, it is {it:pa} over {it:pb}. The
+slope is the elasticity. By default OLS with robust standard errors;
+{opt panel()} adds fixed effects of the panel with standard errors clustered by
+it; {opt hac(#)} gives Newey-West standard errors with {it:#} lags (data
+declared with {helpb tsset}); {opt iv()} instruments the price ratio by two-stage
+least squares and reports the first-stage F statistic; {opt dynamic} adds the
+lagged quantity ratio (partial adjustment) and reports the long-run
+elasticity, the slope over one minus the coefficient of the lag, with a
+delta-method standard error. {opt controls()} adds regressors, for example a
+trend. {opt store(matname)} stores the estimate and its standard error as row
+{it:type}{cmd::}{it:element} of {it:matname}, with {opt element()} naming the
+commodity or activity ({cmd:*}, every one, by default). A non-positive
+estimate is reported with a note, since such an elasticity must be positive.
+
+{phang}
 {opt map(spec)} gives categories to commodities or activities,
 {it:element}{cmd::}{it:category} pairs, for example
 {cmd:map(com_agr:food com_hlt:health)}; {opt others(category)} gives a
@@ -128,6 +165,36 @@ category to those not listed.
 
 {phang2}{cmd:. cge_calibrate, sigmava(0.8) sigmaq(`sq') sigmat(2) incelas(`ie') frisch(`r(values)')}{p_end}
 
+{pstd}The standard errors of the entries used, for a sensitivity analysis (from version 0.55.0){p_end}
+
+{phang2}{cmd:. cge_elasticities sigmaq, country(TGO) values uncertainty(U)}{p_end}
+
+{phang2}{cmd:. matrix list U}{p_end}
+
+{pstd}An Armington elasticity estimated from series (here simulated, with an elasticity of 1.5){p_end}
+
+{phang2}{cmd:. clear}{p_end}
+
+{phang2}{cmd:. set seed 1}{p_end}
+
+{phang2}{cmd:. set obs 40}{p_end}
+
+{phang2}{cmd:. generate year = 1980 + _n}{p_end}
+
+{phang2}{cmd:. tsset year}{p_end}
+
+{phang2}{cmd:. generate pm = exp(0.2 * rnormal())}{p_end}
+
+{phang2}{cmd:. generate pd = 1}{p_end}
+
+{phang2}{cmd:. generate qd = 100}{p_end}
+
+{phang2}{cmd:. generate qm = 30 * (pd / pm)^1.5 * exp(0.05 * rnormal())}{p_end}
+
+{phang2}{cmd:. cge_elasticities estimate, type(armington) quantities(qm qd) prices(pm pd) element(com_man) hac(2) store(U)}{p_end}
+
+{phang2}{cmd:. cge_elasticities estimate, type(armington) quantities(qm qd) prices(pm pd) dynamic}{p_end}
+
 
 {title:Stored results}
 
@@ -138,6 +205,16 @@ category to those not listed.
 {synopt:{cmd:r(ids)}}entries selected, or the entry used for each value{p_end}
 {synopt:{cmd:r(values)}}values for {helpb cge_calibrate} (with {opt values}){p_end}
 {synopt:{cmd:r(parameter)}}parameter (with {opt values}){p_end}
+
+
+{pstd}{cmd:cge_elasticities estimate} stores{p_end}
+{synoptset 16 tabbed}{...}
+{synopt:{cmd:r(value)}, {cmd:r(se)}}the elasticity (long run with {opt dynamic}) and its standard error{p_end}
+{synopt:{cmd:r(lb)}, {cmd:r(ub)}}its confidence interval{p_end}
+{synopt:{cmd:r(N)}}observations{p_end}
+{synopt:{cmd:r(b_short)}, {cmd:r(se_short)}, {cmd:r(rho)}}with {opt dynamic}: the short-run slope, its standard error and the coefficient of the lag{p_end}
+{synopt:{cmd:r(F_first)}}with {opt iv()}: the first-stage F statistic{p_end}
+{synopt:{cmd:r(type)}, {cmd:r(element)}, {cmd:r(estimator)}}the type ({cmd:q}, {cmd:t}, {cmd:va}), the element and the estimator{p_end}
 
 
 {title:References}

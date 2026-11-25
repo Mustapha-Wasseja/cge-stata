@@ -313,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.54.0")
+    return("0.55.0")
 }
 
 // =====================================================================
@@ -16154,23 +16154,47 @@ real scalar _cge_sens_sd(real scalar s, string scalar dist)
 // equal-probability strata, in random order; quadrature: Stroud's points,
 // scaled by the distribution's standard deviation, D = 2k for k factors.
 real matrix _cge_sens_design(real colvector n, real scalar draws, real scalar s, string scalar dist,
-                             real scalar common, string scalar design)
+                             real scalar common, string scalar design, | real colvector rsd)
 {
-    real colvector m
-    real matrix U, F
-    real scalar k, j, g, r, D
+    real colvector m, sd, rs, w
+    real matrix U, F, P
+    real scalar k, j, g, r, D, a
     // with common, one factor for each group with elements
     m = (common ? (n :> 0) : n)
     k = sum(m)
+    // relative standard errors of the factors (from version 0.55.0): given by
+    // element, missing where the distribution of spread s applies; with
+    // common, the mean of each group's
+    if (args() < 7) rsd = J(sum(n), 1, .)
+    if (common) {
+        rs = J(0, 1, .)
+        a = 0
+        for (g = 1; g <= rows(n); g++) {
+            if (!n[g]) continue
+            w = select(rsd[|a + 1 \ a + n[g]|], rsd[|a + 1 \ a + n[g]|] :< .)
+            rs = rs \ (rows(w) ? mean(w) : .)
+            a = a + n[g]
+        }
+    }
+    else rs = rsd
+    sd = editmissing(rs, _cge_sens_sd(s, dist))
     if (design == "quadrature") {
-        U = _cge_sens_sd(s, dist) :* _cge_stroud(k)
-        if (dist == "normal") U = U :* (U :> -0.95) - 0.95 :* (U :<= -0.95)
+        U = sd :* _cge_stroud(k)
+        U = U :* (U :> -0.95) - 0.95 :* (U :<= -0.95)
     }
     else {
         D = draws
-        U = J(k, D, .)
-        for (j = 1; j <= k; j++) U[j, .] = ((jumble((1::D))' :- 1) :+ runiform(1, D)) :/ D
-        U = _cge_sens_inv(U, s, dist)
+        if (design == "lhs") {
+            P = J(k, D, .)
+            for (j = 1; j <= k; j++) P[j, .] = ((jumble((1::D))' :- 1) :+ runiform(1, D)) :/ D
+        }
+        else P = runiform(k, D)
+        U = _cge_sens_inv(P, s, dist)
+        // normal factors with the relative standard errors given
+        for (j = 1; j <= k; j++) {
+            if (rs[j] < .) U[j, .] = rs[j] :* invnormal(P[j, .])
+        }
+        U = U :* (U :> -0.95) - 0.95 :* (U :<= -0.95)
     }
     F = J(0, cols(U), .)
     r = 0
@@ -16205,16 +16229,83 @@ real matrix _cge_sens_common(real matrix F, string rowvector v, real scalar n, r
     return(G)
 }
 
+// Relative standard errors of the elasticities by element, stacked va, q, t,
+// a, from a matrix with rows type:element (type va, q, t or a; element a
+// label or * for all) and columns value and se (from version 0.55.0)
+real colvector _cge_sens_unc(struct cge_model scalar M, string scalar mname)
+{
+    real matrix X
+    string matrix rs, cs
+    real colvector out, idx
+    real scalar i, p, cv, cse, off, nn
+    string scalar ty, el
+    string colvector set
+    out = J(2 * M.n + 2 * M.nC, 1, .)
+    if (mname == "") return(out)
+    X = st_matrix(mname)
+    if (rows(X) * cols(X) == 0) _cge_fail("uncertainty(): matrix " + mname + " not found", 111)
+    rs = st_matrixrowstripe(mname)
+    cs = st_matrixcolstripe(mname)
+    cv = selectindex(strlower(cs[., 2]) :== "value")
+    cse = selectindex(strlower(cs[., 2]) :== "se")
+    cv = (rows(cv) ? cv[1] : 1)
+    cse = (rows(cse) ? cse[1] : 2)
+    if (cols(X) < 2) _cge_fail("uncertainty(): the matrix needs columns value and se", 198)
+    for (i = 1; i <= rows(X); i++) {
+        p = strpos(rs[i, 2], ":")
+        if (rs[i, 1] != "" & rs[i, 1] != "_") {
+            ty = strlower(rs[i, 1])
+            el = rs[i, 2]
+        }
+        else if (p) {
+            ty = strlower(substr(rs[i, 2], 1, p - 1))
+            el = substr(rs[i, 2], p + 1, .)
+        }
+        else _cge_fail("uncertainty(): row " + rs[i, 2] + " is not type:element", 198)
+        if (ty == "sigmava") ty = "va"
+        if (ty == "sigmaq") ty = "q"
+        if (ty == "sigmat") ty = "t"
+        if (ty == "sigmaa") ty = "a"
+        if (ty == "va") {
+            set = M.A
+            off = 0
+        }
+        else if (ty == "q") {
+            set = M.C
+            off = M.n
+        }
+        else if (ty == "t") {
+            set = M.C
+            off = M.n + M.nC
+        }
+        else if (ty == "a") {
+            set = M.A
+            off = M.n + 2 * M.nC
+        }
+        else _cge_fail("uncertainty(): " + ty + " is not va, q, t or a", 198)
+        if (!(X[i, cv] > 0) | X[i, cse] < 0 | X[i, cse] >= .) {
+            _cge_fail("uncertainty(): row " + ty + ":" + el + " needs a positive value and a standard error", 198)
+        }
+        if (el == "*" | el == "_all") idx = (1::rows(set))
+        else {
+            idx = selectindex(set :== el)
+            if (rows(idx) == 0) _cge_fail("uncertainty(): " + el + " is not an element of type " + ty, 111)
+        }
+        out[off :+ idx] = J(rows(idx), 1, X[i, cse] / X[i, cv])
+    }
+    return(out)
+}
+
 void _cge_sens_init(real scalar draws, real scalar seed, real scalar spread, string scalar dist,
                     string scalar vary, real scalar common, | string scalar keep, string scalar vars,
-                    string scalar items, string scalar design, real scalar imp)
+                    string scalar items, string scalar design, real scalar imp, string scalar umat)
 {
     struct cge_model scalar M
     struct cge_sens scalar G
     string rowvector v
     real scalar k
     real matrix F
-    real colvector sz
+    real colvector sz, ru, rv
 
     M = _cge_load()
     _cge_need(M, "sam")
@@ -16224,6 +16315,7 @@ void _cge_sens_init(real scalar draws, real scalar seed, real scalar spread, str
     if (!anyof(("uniform", "triangular", "normal"), dist)) _cge_fail("distribution() must be uniform, triangular or normal", 198)
     if (args() < 10) design = ""
     if (args() < 11) imp = 0
+    if (args() < 12) umat = ""
     if (design == "") design = "random"
     if (!anyof(("random", "lhs", "quadrature"), design)) _cge_fail("design() must be random, lhs or quadrature", 198)
     v = (vary == "" ? ("va", "q", "t") : tokens(vary))
@@ -16242,7 +16334,7 @@ void _cge_sens_init(real scalar draws, real scalar seed, real scalar spread, str
     G.ct = M.p0.st
     G.ca = M.p0.sa
     rseed(seed)
-    if (design == "random" & dist != "normal") {
+    if (design == "random" & dist != "normal" & umat == "") {
         // Draws in a fixed order (va, q, t, a), so a seed gives the same draws
         // whatever is varied
         G.dva = _cge_sens_factors(M.n, draws, spread, dist, common)
@@ -16254,11 +16346,16 @@ void _cge_sens_init(real scalar draws, real scalar seed, real scalar spread, str
         // Latin hypercube or quadrature over the types varied, and normal
         // draws (from version 0.54.0)
         sz = (anyof(v, "va") * M.n) \ (anyof(v, "q") * M.nC) \ (anyof(v, "t") * M.nC) \ (anyof(v, "a") * M.n)
-        F = _cge_sens_design(sz, draws, spread, dist, common, (design == "random" ? "lhs" : design))
-        if (design == "random") {
-            F = 1 :+ _cge_sens_inv(runiform(rows(F), draws), spread, dist)
-            if (common) F = _cge_sens_common(F, v, M.n, M.nC, draws)
-        }
+        // relative standard errors of the elasticities (from version 0.55.0),
+        // for the types varied
+        ru = _cge_sens_unc(M, umat)
+        rv = J(0, 1, .)
+        if (anyof(v, "va")) rv = rv \ ru[|1 \ M.n|]
+        if (anyof(v, "q")) rv = rv \ ru[|M.n + 1 \ M.n + M.nC|]
+        if (anyof(v, "t")) rv = rv \ ru[|M.n + M.nC + 1 \ M.n + 2 * M.nC|]
+        if (anyof(v, "a")) rv = rv \ ru[|M.n + 2 * M.nC + 1 \ 2 * M.n + 2 * M.nC|]
+        if (umat != "" & !any(rv :< .)) _cge_fail("uncertainty(): no row of " + umat + " is an elasticity varied (vary())", 459)
+        F = _cge_sens_design(sz, draws, spread, dist, common, design, rv)
         draws = cols(F)
         k = 0
         G.dva = G.dq = G.dt = G.da = J(0, draws, .)
@@ -19590,7 +19687,7 @@ real colvector _cge_elas_in(string colvector v, string scalar list)
 // match the filters (cge_elasticities)
 void _cge_elas(string scalar par, string scalar ctry, string scalar cat, string scalar src, string scalar ids,
                string scalar libfn, string scalar srcfn, string scalar userfn, real scalar load,
-               real scalar values, string scalar map, string scalar others)
+               real scalar values, string scalar map, string scalar others, | string scalar umat)
 {
     string matrix E, S, D
     real colvector keep, sel, si
@@ -19603,7 +19700,7 @@ void _cge_elas(string scalar par, string scalar ctry, string scalar cat, string 
     sel = selectindex(keep)
     if (rows(sel) == 0) _cge_fail("no entry of the elasticity library matches", 111)
     if (values) {
-        _cge_elas_values(E, S, sel, par, map, others)
+        _cge_elas_values(E, S, sel, par, map, others, (args() < 13 ? "" : umat))
         return
     }
     n = rows(sel)
@@ -19660,12 +19757,13 @@ void _cge_elas(string scalar par, string scalar ctry, string scalar cat, string 
 // sickelas). Commodities and activities take the single matching entry, or
 // the entry of the category that map() or others() gives them.
 void _cge_elas_values(string matrix E, string matrix S, real colvector sel, string scalar par,
-                      string scalar map, string scalar others)
+                      string scalar map, string scalar others, | string scalar umat)
 {
     struct cge_model scalar M
     string colvector elem, cat, used, id
     string rowvector tok
     string scalar p, out, kind
+    elem = J(0, 1, "")
     real colvector hit, s1
     real scalar k, pos, i, n
 
@@ -19730,6 +19828,62 @@ void _cge_elas_values(string matrix E, string matrix S, real colvector sel, stri
     st_global("r(ids)", invtokens(id'))
     st_global("r(parameter)", p)
     st_numscalar("r(N)", rows(id))
+    // the values and standard errors of the entries used, as rows
+    // type:element of a matrix for cge_sensitivity, uncertainty() (from
+    // version 0.55.0); entries without a standard error are left out
+    if (args() >= 7) if (umat != "") {
+        if (kind == "") _cge_fail("uncertainty() applies to sigmaq, sigmat and sigmava", 198)
+        _cge_unc_store(umat, (p == "sigmaq" ? "q" : (p == "sigmat" ? "t" : "va")), elem,
+                       strtoreal(E[_cge_elas_rows(E, id), 6]), strtoreal(E[_cge_elas_rows(E, id), 7]))
+    }
+}
+
+// The library rows of the entries id, in their order
+real colvector _cge_elas_rows(string matrix E, string colvector id)
+{
+    real colvector r, h
+    real scalar k
+    r = J(rows(id), 1, .)
+    for (k = 1; k <= rows(id); k++) {
+        h = selectindex(E[., 1] :== id[k])
+        r[k] = h[1]
+    }
+    return(r)
+}
+
+// Rows type:element with a value and a standard error, added to matrix
+// name or replacing its rows of the same name (from version 0.55.0)
+void _cge_unc_store(string scalar name, string scalar ty, string colvector elem, real colvector val,
+                    real colvector se)
+{
+    real matrix X
+    string matrix rs
+    real colvector keep, ok
+    real scalar k
+    ok = (val :> 0) :& (se :>= 0) :& (se :< .)
+    if (!any(ok)) {
+        printf("{txt}No standard errors to store in %s\n", name)
+        return
+    }
+    X = J(0, 2, .)
+    rs = J(0, 2, "")
+    if (rows(st_matrix(name))) {
+        X = st_matrix(name)
+        rs = st_matrixrowstripe(name)
+        if (cols(X) != 2) _cge_fail(name + " exists with other columns than value and se", 459)
+        keep = J(rows(X), 1, 1)
+        for (k = 1; k <= rows(elem); k++) {
+            if (ok[k]) keep = keep :& !((rs[., 1] :== ty) :& (rs[., 2] :== elem[k]))
+        }
+        X = select(X, keep)
+        rs = select(rs, keep)
+    }
+    X = X \ (select(val, ok), select(se, ok))
+    rs = rs \ (J(sum(ok), 1, ty), select(elem, ok))
+    st_matrix(name, X)
+    st_matrixrowstripe(name, rs)
+    st_matrixcolstripe(name, (J(2, 1, ""), ("value" \ "se")))
+    printf("{txt}Values and standard errors of %f element(s) stored in matrix {res}%s\n", sum(ok), name)
 }
 
 // =====================================================================

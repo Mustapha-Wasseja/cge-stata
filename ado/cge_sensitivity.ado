@@ -1,4 +1,4 @@
-*! cge_sensitivity.ado  v0.54.0  2026-11-25
+*! cge_sensitivity.ado  v0.55.0  2026-11-25
 *! cge-stata: sensitivity of a scenario's results to the elasticities
 *! Monte Carlo draws of the elasticities; the model is recalibrated for each.
 *! From version 0.38.0, draws of the parameters of a standalone model, each
@@ -11,7 +11,7 @@ program define cge_sensitivity, rclass
     version 13.0
     syntax , SCENario(name) DRAWs(integer) [SEED(integer 12345) SPRead(real 0.5)  ///
         DISTribution(string) COMMON VARy(string) TABles(string) KEEP(name) CLEAR SAVing(string) NODisplay ///
-        CALibrate(name) VARIables(string) ITEMs(string) DESign(string) IMPortance]
+        CALibrate(name) VARIables(string) ITEMs(string) DESign(string) IMPortance UNCertainty(name)]
 
     if `draws' < 1 {
         display as error "draws() must be at least 1"
@@ -44,6 +44,11 @@ program define cge_sensitivity, rclass
     _cge_load
     * a standalone model (from version 0.38.0): draws of its parameters
     mata: _cge_sens_sa_local()
+    if `sa' & "`uncertainty'" != "" {
+        display as error "uncertainty(): the standard errors of elasticities apply to a model from a SAM"
+        exit 198
+    }
+    if "`uncertainty'" != "" confirm matrix `uncertainty'
     if !`sa' & "`calibrate'" != "" {
         display as error "calibrate(): a model from a SAM is calibrated again for each draw; calibrate() is for standalone models"
         exit 198
@@ -61,7 +66,7 @@ program define cge_sensitivity, rclass
     }
     else {
         mata: _cge_sens_init(`draws', `seed', `spread', "`distribution'", "`vary'", ("`common'" != ""), "`keep'", ///
-            st_local("variables"), st_local("items"), "`design'", `imp')
+            st_local("variables"), st_local("items"), "`design'", `imp', "`uncertainty'")
         display as text "Sensitivity analysis: " as result `draws' as text " `design' draws of the elasticities (" ///
             as result "`distribution'" as text ", spread " as result `spread' * 100 as text " per cent)"
     }

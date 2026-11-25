@@ -90,3 +90,35 @@ survey. They map to model commodities through the nine categories.
 \item \textbf{Uncertainty.} Standard errors and bounds can guide the range of
 a sensitivity analysis (chapter~\ref{chap:sensitivity}).
 \end{itemize}
+
+\section{Estimating elasticities}\label{sec:elas-estimate}
+
+Published estimates rarely match the country, the period and the sectors of a
+SAM. From version 0.55.0, \cmd{cge_elasticities estimate} estimates an
+elasticity from the country's own series, and carries its uncertainty into
+the simulations. With constant elasticities, the first-order conditions give
+linear relations between log ratios: for the Armington function,
+\begin{equation*}
+\ln\frac{\V{QM}_t}{\V{QD}_t} = \alpha + \sigma^q \ln\frac{\V{PD}_t}{\V{PM}_t} + \varepsilon_t,
+\end{equation*}
+for the CET function $\ln(\V{QE}_t/\V{QD}_t) = \alpha + \sigma^t \ln(\V{PE}_t/\V{PD}_t) + \varepsilon_t$,
+and for value added $\ln(K_t/L_t) = \alpha + \sigma^{va} \ln(w_t/r_t) + \varepsilon_t$,
+the share parameters entering the constant. OLS with robust standard errors
+is the default; fixed effects suit a panel of sectors or countries; Newey--West
+standard errors allow for serial correlation; two-stage least squares, with
+instruments such as world prices or exchange rates, answers the endogeneity of
+prices; and partial adjustment, with the lagged log ratio as a regressor,
+separates the short-run slope $b$ from the long-run elasticity $b/(1-\rho)$,
+the one a comparative-static model needs, whose standard error the delta
+method gives. Short series and trending prices make these estimates fragile:
+the interval reported, not only the point estimate, is the result.
+
+The estimate and its standard error, stored as a row
+\argu{type}\cmd{:}\argu{element} of a matrix, serve both steps: the estimate
+calibrates the model (\manref{cge_calibrate}), and the matrix, given to
+\manref{cge_sensitivity}, option \cmd{uncertainty()}, draws the elasticity
+from a normal distribution with its relative standard error,
+$\text{se}/\text{value}$, around the elasticity of calibration; with
+quadrature the resulting standard deviations of the results are those this
+uncertainty implies. Library entries give the same matrix with
+\cmd{cge_elasticities ..., values uncertainty()}.

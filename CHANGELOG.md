@@ -5,6 +5,24 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.55.0
+
+Version 0.55.0 estimates elasticities from a country's own data and carries
+their uncertainty into the simulations.
+
+`cge_elasticities estimate` estimates an Armington, CET or value-added
+elasticity from series in memory, by OLS, fixed effects of a panel,
+Newey-West standard errors or two-stage least squares, with the long-run
+elasticity of partial adjustment; it can store the estimate and its standard
+error in a matrix. `cge_elasticities ..., values uncertainty()` stores the
+standard errors of library entries in the same form.
+
+`cge_sensitivity, uncertainty()` draws those elasticities from normal
+distributions with their relative standard errors, under any design, so that
+quadrature gives the spread of results that the uncertainty of the estimates
+implies. The tests are in `test_elas_estimate.do`, and section 66 of the
+specification describes the methods.
+
 ## 0.54.0
 
 Version 0.54.0 adds designs of sensitivity analysis and the importance of

@@ -4381,6 +4381,42 @@ change 2 fa + 30 fb; a model from a SAM with quadrature and `common` (6
 points) and three importance rows per result, its mean within 4 standard
 errors of 60 Latin hypercube draws; errors.
 
+## 66. Estimating elasticities and their uncertainty in sensitivity analysis (from version 0.55.0)
+
+`cge_elasticities estimate, type() quantities(qa qb) prices(pa pb)`: y =
+ln(qa/qb); x = ln(pb/pa) for `armington` and `va`, ln(pa/pb) for `cet`;
+the slope of y on x (and `controls()`) by `regress, vce(robust)`, `areg,
+absorb(panel) vce(cluster panel)` with `panel()`, `newey, lag(#)` with
+`hac(#)` (tsset data), or `ivregress 2sls` with `iv()` (fixed effects as
+i.panel, vce cluster or hac; the first-stage F from the regression of x on
+the instruments and the exogenous variables). `dynamic` adds L.y: long run
+b/(1 - rho) with the delta-method standard error of `nlcom`. Intervals use
+t(df_r), or the normal when df_r is missing. Quantities and prices must be
+positive (411). `store(M)` writes row type:element (q, t, va; element `*`
+by default) with columns value and se, replacing a row of the same name
+(_cge_unc_store; the new row goes last).
+
+`cge_elasticities par, values uncertainty(M)` stores the value and se of the
+entry used for each commodity (sigmaq, sigmat) or activity (sigmava); entries
+without a standard error are left out.
+
+`cge_sensitivity, uncertainty(M)` (models from a SAM): _cge_sens_unc reads
+rows type:element (sigmaq etc. accepted; `*` or `_all` for every element)
+into relative standard errors se/value by element, stacked va, q, t, a;
+_cge_sens_design takes them by row: normal deviations rsd invnormal(p) for
+random and Latin hypercube draws, rsd z for quadrature; others keep the
+spread and distribution; with `common` a type takes the mean of its
+elements' rsd. Deviations at least -0.95. 459 if no row is a type varied.
+
+**Tests.** `tests/test_elas_estimate.do`: on simulated series, the estimates
+and standard errors agree within 1e-12 with `regress`, `areg`, `newey`,
+`ivregress` and the long run with `nlcom` on the same log ratios; stored rows
+replaced; library standard errors stored for the synthetic model's
+commodities; with quadrature and `common` the factors of sigmaq and sigmat
+have standard deviation 0.061/0.620 and 0.257/0.542 exactly (1e-12), and
+sigmava the uniform spread's; Latin hypercube normal draws of one element with
+mean and sd within 0.02 (300 draws); errors.
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

@@ -52,6 +52,7 @@ cge_sensitivity, scenario(tariff_cut) draws(200) saving(sens, replace) nodisplay
 \optarg{dist}{ribution}{name} & \cmd{uniform}, \cmd{triangular} or \cmd{normal}; default \cmd{uniform}\\
 \optarg{des}{ign}{name} & \cmd{random}, \cmd{lhs} (Latin hypercube) or \cmd{quadrature}; default \cmd{random}\\
 \opt{imp}{ortance} & report the importance of each type of factor for each result\\
+\optarg{unc}{ertainty}{matname} & draw elasticities with the relative standard errors of estimates\\
 \opt{}{common} & one factor for each type of elasticity, applied to every sector\\
 \optarg{var}{y}{list} & elasticities to vary: \cmd{va}, \cmd{q}, \cmd{t}, \cmd{a}; default \cmd{va q t}; or the parameters of a standalone model\\
 \optarg{cal}{ibrate}{program} & program that sets the parameters depending on those drawn (standalone models)\\
@@ -100,6 +101,12 @@ the $k$ factors varied replace \opt{draw}{s()}.
 shares of its variance explained by each type of factor and the $R^2$ of the
 regression behind them (\secref{sec:sens-design}); with \opt{}{clear} or
 \opt{sav}{ing()}, rows of table \cmd{importance}.
+
+\item[\optarg{unc}{ertainty}{matname}] (from version 0.55.0) draws the
+elasticities given in a matrix with rows \argu{type}\cmd{:}\argu{element} and
+columns \cmd{value} and \cmd{se} from normal distributions whose relative
+standard deviation is $\text{se}/\text{value}$ (\secref{sec:elas-estimate}),
+with any design; the others keep the spread and distribution.
 
 \item[\opt{}{common}] draws one factor for each type of elasticity and each
 draw, applied to every sector, so that the elasticities of a type move

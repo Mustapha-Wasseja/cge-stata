@@ -60,6 +60,24 @@ cge_elasticities using myvalues.csv, source(MY2026)
 \opt{val}{ues} & return values for \manref{cge_calibrate} in \res{r(values)}\\
 \optarg{}{map}{spec} & with \cmd{values}, categories of commodities or activities\\
 \optarg{oth}{ers}{category} & with \cmd{values}, the category of those not in \cmd{map()}\\
+\optarg{unc}{ertainty}{matname} & with \cmd{values}, store the values and standard errors of the entries used\\
+\end{opttable}
+
+\begin{stsyntax}
+\cmdb{cge_elasticities estimate} [\argu{if}] [\argu{in}]\texttt{,}
+\optarg{ty}{pe}{armington\textbar cet\textbar va} \optarg{q}{uantities}{qa qb} \optarg{p}{rices}{pa pb}
+[\argu{estimate\_options}]
+\end{stsyntax}
+
+\begin{opttable}[\argu{estimate\_options}]
+\optarg{el}{ement}{name} & the commodity or activity estimated; \cmd{*} by default\\
+\optarg{cont}{rols}{varlist} & further regressors\\
+\optarg{pan}{el}{varname} & fixed effects of a panel, standard errors clustered by it\\
+\optarg{}{iv}{varlist} & instruments for the price ratio (2SLS)\\
+\opt{dyn}{amic} & partial adjustment: the long-run elasticity\\
+\optarg{}{hac}{\#} & Newey--West standard errors with \# lags\\
+\optarg{st}{ore}{matname} & store the estimate and its standard error\\
+\optarg{l}{evel}{\#} & confidence level\\
 \end{opttable}
 
 \cgesec{Options}
@@ -106,6 +124,29 @@ required.
 
 \item[\optarg{oth}{ers}{category}] gives a category to the commodities or
 activities not listed in \cmd{map()}. It needs \cmd{values}.
+\end{optdesc}
+
+\cgesubsec{Estimation}
+
+\begin{optdesc}
+\item[\cmd{estimate}] (from version 0.55.0) estimates an elasticity from data
+in memory (\secref{sec:elas-estimate}): the log of $qa/qb$ on the log of
+$pb/pa$ for \cmd{type(armington)} (imports and domestic goods) and
+\cmd{type(va)} (capital and labour, with the prices of their services), and on
+the log of $pa/pb$ for \cmd{type(cet)} (exports and domestic sales). The slope
+is the elasticity, by OLS with robust standard errors unless
+\optarg{pan}{el}{} (fixed effects, clustered), \optarg{}{hac}{} (Newey--West,
+with \cmd{tsset} data) or \optarg{}{iv}{} (two-stage least squares, with the
+first-stage $F$) is given; \opt{dyn}{amic} adds the lagged quantity ratio and
+reports the long-run elasticity $b/(1-\rho)$ with a delta-method standard
+error. \optarg{st}{ore}{} stores the estimate and its standard error as row
+\argu{type}\cmd{:}\argu{element} of a matrix for \manref{cge_sensitivity}.
+
+\item[\optarg{unc}{ertainty}{matname}] (from version 0.55.0), with
+\cmd{values} of \cmd{sigmaq}, \cmd{sigmat} or \cmd{sigmava}, stores the value
+and standard error of the entry used for each commodity or activity as rows
+\argu{type}\cmd{:}\argu{element} of \argu{matname}, replacing rows of the same
+name.
 \end{optdesc}
 
 \cgesec{Remarks and examples}

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.54.0  25nov2026}{...}
+{* *! version 0.55.0  25nov2026}{...}
 {title:Title}
 
 {p2colset 5 24 26 2}{...}
@@ -12,6 +12,7 @@
 {p 8 12 2}
 {cmd:cge_sensitivity}{cmd:,} {opt scen:ario(program)} {opt draw:s(#)} [{opt seed(#)} {opt spr:ead(#)}
 {opt dist:ribution(uniform|triangular|normal)} {opt des:ign(random|lhs|quadrature)} {opt imp:ortance}
+{opt unc:ertainty(matname)}
 {opt common} {opt var:y(list)} {opt tab:les(list)}
 {opt cal:ibrate(program)} {opt vari:ables(names)} {opt item:s(items)}
 {opt keep(name)} {opt clear} {opt sav:ing(filename[, replace])} {opt nod:isplay}]
@@ -109,6 +110,18 @@ one. With {opt clear} or {opt saving()}, the shares are rows of table
 {cmd:importance}, with the type in variable {cmd:factor} and R2 in {cmd:base}.
 
 {phang}
+{opt uncertainty(matname)} (from version 0.55.0) draws the elasticities given in matrix
+{it:matname} from normal distributions whose standard deviation, relative to
+the elasticity of calibration, is their relative standard error: column
+{cmd:se} over column {cmd:value}, by row {it:type}{cmd::}{it:element} ({cmd:va},
+{cmd:q}, {cmd:t} or {cmd:a}, and a commodity or activity, or {cmd:*} for all).
+{cmd:cge_elasticities ..., values uncertainty()} and
+{cmd:cge_elasticities estimate ..., store()} write such matrices. The other
+elasticities keep {opt spread()} and {opt distribution()}; with {opt common},
+each type takes the mean relative standard error of its elements. It works
+with every {opt design()}.
+
+{phang}
 {opt common} draws one factor per type of elasticity, applied to every sector;
 by default each sector's elasticity is drawn separately.
 
@@ -192,6 +205,14 @@ each type (from version 0.54.0), with the same program{p_end}
 {pstd}A Latin hypercube of 40 draws from normal factors{p_end}
 
 {phang2}{cmd:. cge_sensitivity, scenario(tariff_cut) draws(40) design(lhs) distribution(normal) spread(0.4)}{p_end}
+
+{pstd}Armington and CET elasticities drawn with the standard errors of published estimates (from version 0.55.0){p_end}
+
+{phang2}{cmd:. cge_elasticities sigmaq, country(TGO) values uncertainty(U)}{p_end}
+
+{phang2}{cmd:. cge_elasticities sigmat, country(TGO) values uncertainty(U)}{p_end}
+
+{phang2}{cmd:. cge_sensitivity, scenario(tariff_cut) draws(1) design(quadrature) common uncertainty(U)}{p_end}
 
 {pstd}A standalone model: draws of the supply elasticities{p_end}
 
