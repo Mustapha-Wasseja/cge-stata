@@ -20,3 +20,8 @@ cge_check, homogeneity perturb(0.1)
 cge_closure, external(fixexr) savinv(investment) factors(cap:specific)
 cge_check, homogeneity perturb(0.2) seed(2026)
 *<<
+
+*>> check_more
+quietly cge_closure, external(flexexr) savinv(savings) factors(cap:mobile)
+cge_check, symmetry solvers units(1000)
+*<<

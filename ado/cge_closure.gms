@@ -29,7 +29,7 @@ YSHI.lo = -inf;        YSHI.up = inf;        SHIADJ.lo = -inf;      SHIADJ.up = 
 QSHI.lo(AC) = -inf;    QSHI.up(AC) = inf;    EFF.lo(AC) = -inf;     EFF.up(AC) = inf;
 HS.lo = -inf;          HS.up = inf;
 TQADJ.lo = -inf;       TQADJ.up = inf;       TMADJ.lo = -inf;       TMADJ.up = inf;
-TVADJ.lo = -inf;       TVADJ.up = inf;
+TVADJ.lo = -inf;       TVADJ.up = inf;       TRGADJ.lo = -inf;      TRGADJ.up = inf;
 PWEV.lo(AC) = -inf;     PWEV.up(AC) = inf;     QHA.lo(AC, ACP) = -inf; QHA.up(AC, ACP) = inf;
 LSW.lo(AC) = -inf;      LSW.up(AC) = inf;      LSM.lo(AC) = -inf;      LSM.up(AC) = inf;
 DW.lo(AC) = -inf;       DW.up(AC) = inf;
@@ -88,6 +88,7 @@ if (clgov <> 2, TINSADJ.fx = TINSADJ.l;);
 if (clgov <> 3, TQADJ.fx = TQADJ.l;);
 if (clgov <> 4, TMADJ.fx = TMADJ.l;);
 if (clgov <> 5, TVADJ.fx = TVADJ.l;);
+if (clgov <> 6, TRGADJ.fx = TRGADJ.l;);
 if (clsi = 1, MPSADJ.fx = MPSADJ.l; else IADJ.fx = IADJ.l;);
 if (clnum = 1, CPI.fx = CPI.l; else DPI.fx = DPI.l;);
 QFS.fx(F)$(fclo(F) = 1) = QFS.l(F);

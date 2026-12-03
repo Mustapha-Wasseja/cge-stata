@@ -1,4 +1,4 @@
-*! cge.ado  v0.58.0  2026-12-03
+*! cge.ado  v0.59.0  2026-12-03
 *! cge-stata: computable general equilibrium modelling in Stata
 *! Displays the package version and the available commands
 *!
@@ -9,7 +9,7 @@ program define cge, rclass
     version 13.0
     syntax
 
-    local version "0.58.0"
+    local version "0.59.0"
 
     display as text _n "cge-stata " as result "`version'"
     display as text "Computable general equilibrium modelling in Stata"
@@ -60,7 +60,7 @@ program define cge, rclass
     display as text "  {help cge_use}         load a saved model"
     display as text "  {help cge_gams}        write the model as a GAMS program; solve it with PATH, CONOPT or IPOPT"
     display as text _n "Data"
-    display as text "  {help cge_synthetic}   load the synthetic SAM used in tests and examples"
+    display as text "  {help cge_synthetic}   load the synthetic SAM, or generate one of any size"
 
     _cge_load
     mata: st_local("libversion", _cge_version())

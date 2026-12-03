@@ -373,6 +373,9 @@ def fiscal_cases() -> dict:
     notariff = {"tm": np.zeros_like(std.params["tm"])}
     out["rep_tariff_removal_sales"] = std.solve(Closure(government="fixgsav sales"), tol=1e-12, params=notariff)
     out["rep_tariff_removal_direct"] = std.solve(Closure(government="fixgsav"), tol=1e-12, params=notariff)
+    # Transfers to households adjust instead of a tax (version 0.59.0)
+    out["rep_tariff_removal_transfers"] = std.solve(Closure(government="fixgsav transfers"), tol=1e-12,
+                                                    params=notariff)
     vshare = vatshare_model()
     out["vshare_tariff_removal"] = vshare.solve(Closure(), tol=1e-12,
                                                 params={"tm": np.zeros_like(vshare.params["tm"])})

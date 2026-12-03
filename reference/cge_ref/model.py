@@ -40,6 +40,10 @@ VARIABLES: dict[str, str] = {
     # Output of a commodity from several activities (version 0.5.2, Section
     # 17.3): the price and quantity of each activity's output of a commodity
     "PXAC": "AC", "QXAC": "AC",
+    # Scaling factor of government transfers to domestic institutions
+    # (version 0.59.0, model_spec.md, Section 70): fixed at one unless the
+    # government closure lets transfers adjust
+    "TRGADJ": "",
 }
 
 # Rent variable of a quantity limited by a constraint (Section 16.2)
@@ -47,7 +51,7 @@ RENT_OF = {"QM": "RM", "QE": "RE", "QA": "RA"}
 
 # Tax scaling factors freed by each government closure (version 0.3.1)
 INSTRUMENTS = {"direct": ("TINSADJ", "tins0"), "sales": ("TQADJ", "tq"), "import": ("TMADJ", "tm"),
-               "vat": ("TVADJ", "tv")}
+               "vat": ("TVADJ", "tv"), "transfers": ("TRGADJ", "trdg")}
 
 # Variables measured in local currency: they scale with the numeraire.
 NOMINAL = ("PA", "PVA", "PINTA", "PX", "PD", "PE", "PM", "PQ", "W", "EXR", "CPI", "DPI",
@@ -58,7 +62,7 @@ CLOSURE_OPTIONS = {
     # fixgsav with the instrument that adjusts (version 0.3.1); fixgsav alone
     # means direct taxes, as before
     "government": ("flexgsav", "fixgsav", "fixgsav direct", "fixgsav sales", "fixgsav import",
-                   "fixgsav vat"),
+                   "fixgsav vat", "fixgsav transfers"),
     "savinv": ("savings", "investment"),
     "numeraire": ("cpi", "dpi"),
 }
@@ -106,6 +110,9 @@ class Closure:
             fixed["GSAV"][:] = True
             adj, rate = INSTRUMENTS[self.instrument]
             if not np.any(model.params[rate] != 0):
+                if self.instrument == "transfers":
+                    raise ValueError("government closure: the government makes no transfers to "
+                                     "domestic institutions in the base")
                 raise ValueError(f"government closure: the {self.instrument} tax raises no revenue in the base")
             fixed[adj][:] = False
         fixed["MPSADJ" if self.savinv == "savings" else "IADJ"][:] = True
@@ -375,7 +382,7 @@ def _equations(v: dict, p: dict, s: dict) -> dict[str, tuple[np.ndarray, np.ndar
     if shi >= 0:
         yif[shi] = p["tshi"] * v["YF"]
     eq["I2"] = (v["YIF"], yif, np.ones(v["YIF"].shape, dtype=bool))
-    eq["I3"] = (v["YI"], v["YIF"][:nD].sum(axis=1) + p["shii"] @ DY + p["trdg"] * v["CPI"]
+    eq["I3"] = (v["YI"], v["YIF"][:nD].sum(axis=1) + p["shii"] @ DY + p["trdg"] * v["TRGADJ"] * v["CPI"]
                 + p["trdr"] * v["EXR"] + p["hold"] * p["rd"] * p["ddebt"] + rent[nF:nF + nD],
                 np.ones(nD, dtype=bool))
     eq["I4"] = (v["EH"], p["hc"] * DY[:nH], np.ones(nH, dtype=bool))
@@ -394,7 +401,8 @@ def _equations(v: dict, p: dict, s: dict) -> dict[str, tuple[np.ndarray, np.ndar
                + v["YIF"][nD].sum() + p["trgr"] * v["EXR"] + p["trgg"] * v["CPI"] + rent[nF + nD]
                + factor_taxes(v, p).sum())
     eq["I8"] = (v["YG"], revenue, one)
-    eq["I9"] = (v["EG"], np.atleast_1d(ph @ v["QG"]) + (p["trdg"].sum() + p["trgg"] + p["trshi"]) * v["CPI"]
+    eq["I9"] = (v["EG"], np.atleast_1d(ph @ v["QG"])
+                + (p["trdg"].sum() * v["TRGADJ"] + p["trgg"] + p["trshi"]) * v["CPI"]
                 + p["trrg"] * v["EXR"] + p["rd"] * p["ddebt"] + p["rf"] * p["fdebt"] * v["EXR"], one)
     eq["I10"] = (v["TINS"], p["tins0"] * v["TINSADJ"], np.ones(nD, dtype=bool))
     eq["I11"] = (v["MPS"], p["mps0"] * v["MPSADJ"], np.ones(nD, dtype=bool))
@@ -967,7 +975,7 @@ class Model:
             "WFDIST": WFDIST0, "WALRAS": np.zeros(1), "QT": QT0, "QER": QER0.copy(),
             "YSHI": np.atleast_1d(YSHI0), "SHIADJ": s1.copy(), "QSHI": qshi.copy(),
             "TQADJ": s1.copy(), "TMADJ": s1.copy(), "TVADJ": s1.copy(),
-            "PWE": pwe.copy(), "QHA": HOME0.copy(),
+            "PWE": pwe.copy(), "QHA": HOME0.copy(), "TRGADJ": s1.copy(),
             "QNA": np.where(nn, VN0, 0.0), "PNA": nn.astype(float),
         }
         self.exists = {name: np.ones(value.shape, dtype=bool) for name, value in self.base.items()}

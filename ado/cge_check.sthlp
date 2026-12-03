@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.56.0  25nov2026}{...}
+{* *! version 0.59.0  03dec2026}{...}
 {title:Title}
 
 {p2colset 5 18 20 2}{...}
@@ -11,7 +11,8 @@
 
 {p 8 12 2}
 {cmd:cge_check} [{cmd:,} {opt sim(name)} {opt hom:ogeneity} {opt pert:urb(#)} {opt seed(#)}
-{opt step:s(#)} {opt rev:erse} {opt jac:obian} {opt round:trip} {opt all}]
+{opt step:s(#)} {opt rev:erse} {opt jac:obian} {opt round:trip}
+{opt sym:metry} {opt eps:ilon(#)} {opt solv:ers} {opt unit:s(#)} {opt all}]
 
 
 {title:Description}
@@ -36,7 +37,9 @@ and reports each as {cmd:[ok]} or {cmd:[fail]} with the value tested:
 The homogeneity and perturbed-start checks measure deviations relative to each
 value (with a floor of one). {cmd:WALRAS}, which is zero in the base, is measured
 relative to the largest SAM entry, as in the Walras's-law check, so the results
-do not depend on the units of the SAM.
+do not depend on the units of the SAM. A model with public debt
+({helpb cge_calibrate}, {opt debt()}) pays interest fixed in nominal terms, so
+it is not homogeneous and fails the homogeneity check by design.
 
 {pstd}
 {cmd:cge_check} exits with error 9 if any check fails.
@@ -83,10 +86,50 @@ that the base and every stored solution are unchanged and that each
 simulation, solved again from the base, gives its solution.
 
 {pstd}
-The path and reversal checks need the closure of the simulation; with another
-closure they are skipped, with a note. {opt all} runs every check:
-{opt homogeneity}, {opt perturb(0.05)}, {opt steps(4)}, {opt reverse},
-{opt jacobian} and {opt roundtrip}.
+From version 0.59.0 (Reference Manual, {it:Symmetry, units and other solvers}), three more:
+
+{phang}
+{opt symmetry} solves the model with the simulation's shocks, parameters and
+fixed values alike, scaled by {it:t} = {it:e}, -{it:e}, {it:e}/2 and
+-{it:e}/2. Where the solution is a smooth function of {it:t}, the even part
+x({it:t}) + x(-{it:t}) - 2 x(0) shrinks with the square of {it:t}: the check
+reports its order, from the ratio of its values at {it:e} and {it:e}/2, and
+fails if the order differs from 2 by more than 0.1. If the even part stays
+below 1e-7, the response is linear in {it:t} and the order is not computed.
+The odd part x({it:t}) - x(-{it:t}) at {it:e} must be twice that at
+{it:e}/2, up to a share of 10{it:e}^2 (at least 1e-6). A kink, a switch of
+regime or a jump to another solution near the base fails one of them.
+
+{phang}
+{opt epsilon(#)} sets {it:e}, the step of {opt symmetry}; the default is 0.01.
+
+{phang}
+{opt solvers} solves the simulation again from the base by other methods:
+Newton's method with the dense LU on the reduced system, with the sparse LU
+on the full system, and with a Jacobian from central differences, each
+without the fallbacks of {helpb cge_solve}, and Powell's hybrid method alone
+(up to 500 equations, in models without constraints). Each solution must
+agree with the stored one, within 1e-7 for Newton's method and 1e-6 for
+Powell's.
+
+{phang}
+{opt units(#)} calibrates the model again, quietly, with every value of the
+SAM multiplied by {it:#} (for example 1000, a SAM in thousands instead of
+millions), and with public debt, given in SAM units, multiplied alike.
+Matrices of factor quantities and emissions keep their own units. Every base
+value must then be in the same units or {it:#} times larger. The simulation's
+shocks are applied to that model as the same changes in the units of each
+parameter and fixed variable, and the proportional change of every variable
+must be the same (within 1e-7). The model in memory is not changed. The check
+is skipped, with a note, for a model with user definitions, constraints or
+bounds, whose values may be in levels.
+
+{pstd}
+The path, reversal, symmetry, solver and units checks need the closure of the
+simulation; with another closure they are skipped, with a note. {opt all}
+runs every check: {opt homogeneity}, {opt perturb(0.05)}, {opt steps(4)},
+{opt reverse}, {opt jacobian}, {opt symmetry}, {opt solvers},
+{opt units(1000)} and {opt roundtrip}.
 
 
 {title:Examples}
@@ -110,6 +153,8 @@ closure they are skipped, with a note. {opt all} runs every check:
 
 {phang2}{cmd:. cge_check, sim(notariff) steps(5) reverse jacobian roundtrip}{p_end}
 
+{phang2}{cmd:. cge_check, symmetry epsilon(0.02) solvers units(1000)}{p_end}
+
 {phang2}{cmd:. cge_check, all}{p_end}
 
 
@@ -118,6 +163,14 @@ closure they are skipped, with a note. {opt all} runs every check:
 {synoptset 16 tabbed}{...}
 {p2col 5 16 20 2: Scalars}{p_end}
 {synopt:{cmd:r(failures)}}number of failed checks{p_end}
+
+
+{title:References}
+
+{phang}
+Powell, M. J. D. (1970). A hybrid method for nonlinear equations. In
+P. Rabinowitz (ed.), {it:Numerical Methods for Nonlinear Algebraic Equations},
+87-114. London: Gordon and Breach.
 
 
 {title:Also see}

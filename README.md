@@ -141,8 +141,9 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
   through SciPy, IPOPT through cyipopt, and SCIP, for global solutions of
   nonconvex and mixed-integer programmes, through PySCIPOpt.
 - Diagnostics: the model checks (`cge_check`), including path
-  independence, reversal and the Jacobian at a simulation's solution; the
-  equation listing,
+  independence, reversal and the Jacobian at a simulation's solution, the
+  symmetry of the response to a shock, agreement among four solvers and
+  invariance to the units of the SAM; the equation listing,
   infeasibility report and solution listing (`cge_listing`); the structure of
   the system, which names the equations and variables at fault in a
   structurally singular one and finds its blocks (`cge_structure`); and an
@@ -171,7 +172,7 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
 
 ## Status
 
-The current version is 0.58.0. Every change, version by version, is listed
+The current version is 0.59.0. Every change, version by version, is listed
 in [CHANGELOG.md](CHANGELOG.md).
 
 | Milestone | Status |

@@ -1,6 +1,8 @@
 * test_fiscal.do -- fiscal instruments (version 0.3.1; docs/model_spec.md,
 * Section 12): tax replacement closures, VAT with input credits, and public
-* debt and interest, static and dynamic, against the Python reference
+* debt and interest, static and dynamic, against the Python reference; from
+* version 0.59.0 (Section 70), transfers that adjust, and a model with user
+* definitions saved by version 0.58.0
 
 version 13.0
 
@@ -103,6 +105,36 @@ cge_closure, government(fixgsav direct)
 assert "`r(closure)'" == "flexexr fixgsav savings cpi lab:mobile cap:mobile"
 cge_solve, name(rep_tariff_removal_direct) tolerance(1e-12)
 _compare_reference rep_tariff_removal_direct
+* Government transfers to households adjust instead of a tax (version 0.59.0,
+* Section 70): their scaling factor falls to keep government savings fixed
+cge_closure, government(fixgsav transfers)
+assert "`r(closure)'" == "flexexr fixgsav:transfers savings cpi lab:mobile cap:mobile"
+mata: _cge_jaccheck()
+assert r(maxdiff) < 1e-6
+mata: _cge_jexall()
+assert r(maxdiff) < 1e-6
+cge_solve, name(rep_tariff_removal_transfers) tolerance(1e-12)
+_compare_reference rep_tariff_removal_transfers
+quietly cge_results, sim(rep_tariff_removal_transfers) clear nodisplay
+quietly summarize value if variable == "TRGADJ"
+assert r(N) == 1 & r(mean) < 1 & r(mean) > 0
+assert reldif(value, base) < 1e-9 if variable == "GSAV"
+quietly cge_results, sim(rep_tariff_removal_sales) clear nodisplay
+assert value == 1 if variable == "TRGADJ"
+* the closure needs transfers in the base: none once the government's
+* transfers to the household are saved instead
+cge_synthetic, clear
+quietly replace gov = 0 if account == "hhd"
+quietly replace gov = 18 if account == "sav"
+quietly replace hhd = 17 if account == "sav"
+quietly cge_sam, labels(account)
+quietly cge_map, `stdmap'
+quietly cge_calibrate, `sigmas'
+capture noisily cge_closure, government(fixgsav transfers)
+assert _rc == 459
+quietly do setup_synthetic.do
+cge_closure, government(fixgsav direct)
+cge_shock tm, value(0)
 * Closure errors: a tax without revenue, an unknown instrument
 capture noisily cge_closure, government(fixgsav vat)
 assert _rc == 459
@@ -296,3 +328,40 @@ else {
     assert _rc == 610
     _compare_reference rep_tariff_removal_sales
 }
+
+* ---------------------------------------------------------------------
+* 6. A model saved in Stata 13 by version 0.58.0, with user definitions
+*    (tests/data/model_v058_user.cgem: a user variable RGSAV, a user
+*    variable LAM with an equation for government services and a swap with
+*    GADJ, a lower bound on QA(act_agr), and a simulation "old" with LAM
+*    1.1 and tariffs removed). It gains the scaling factor of transfers
+*    (version 0.59.0, Section 70) after the built-in variables, and the user
+*    definitions keep their places: the simulation solves again to the same
+*    solution, and also under the transfers closure.
+* ---------------------------------------------------------------------
+cge_use using "data/model_v058_user.cgem"
+assert "`r(saved_by)'" == "0.58.0"
+quietly cge_results, sim(old) clear nodisplay
+rename value old
+tempfile v058
+quietly save `v058'
+cge_solve, name(old_again) tolerance(1e-12)
+quietly cge_results, sim(old_again) clear nodisplay
+merge 1:1 variable element1 element2 using `v058', assert(match) nogenerate
+assert abs(value - old) / max(1, abs(old)) < 1e-9
+assert value == 1 if variable == "TRGADJ"
+assert reldif(value, 1.1) < 1e-12 if inlist(variable, "LAM", "GADJ")
+cge_closure, government(fixgsav transfers)
+mata: _cge_jaccheck()
+assert r(maxdiff) < 1e-6
+mata: _cge_jexall()
+assert r(maxdiff) < 1e-6
+cge_solve, name(old_transfers) tolerance(1e-12)
+quietly cge_results, sim(old_transfers) clear nodisplay
+assert reldif(value, 1.1) < 1e-12 if inlist(variable, "LAM", "GADJ")
+quietly summarize value if variable == "TRGADJ"
+assert r(mean) > 0 & r(mean) < 1
+quietly summarize value if variable == "RGSAV"
+local rgsav = r(mean)
+quietly summarize base if variable == "RGSAV"
+assert reldif(`rgsav', r(mean)) < 1e-10

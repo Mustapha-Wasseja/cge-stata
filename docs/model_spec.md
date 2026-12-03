@@ -1111,6 +1111,7 @@ government savings and names one of them as the adjusting instrument:
 | `fixgsav sales` | $GSAV$, $TINSADJ$, $TMADJ$, $TVADJ$, $GADJ$ | $TQADJ$ |
 | `fixgsav import` | $GSAV$, $TINSADJ$, $TQADJ$, $TVADJ$, $GADJ$ | $TMADJ$ |
 | `fixgsav vat` | $GSAV$, $TINSADJ$, $TQADJ$, $TMADJ$, $GADJ$ | $TVADJ$ |
+| `fixgsav transfers` (from 0.59.0, Section 70) | $GSAV$, $TINSADJ$, $TQADJ$, $TMADJ$, $TVADJ$, $GADJ$ | $TRGADJ$ |
 
 The instrument scales every base rate of that tax in proportion, so rates
 that are zero in the base stay zero; the tax must raise revenue in the base.
@@ -4521,6 +4522,105 @@ r(factors), r(households)). Limits: n ≤ 2,000, h 1-1,000, seed 1 to
 2^31 − 2, density in (0, 1], noise in [0, 1]; maxvar 900 without saving().
 
 **Tests.** `tests/test_samtools_more.do` (sam_tools.md, Section 10).
+
+## 70. Transfers that adjust; symmetry, units and other solvers (from version 0.59.0)
+
+### 70.1 Government transfers that adjust
+
+A scalar variable $TRGADJ$ scales the government's transfers to households
+and enterprises, $trdg_d$, in I3 and I9:
+
+$$YI_d = \ldots + trdg_d \cdot TRGADJ \cdot CPI + \ldots, \qquad
+EG = \sum_c PH_c QG_c + \Big(TRGADJ \sum_d trdg_d + trgg + trshi\Big) CPI + \ldots$$
+
+It is one in the base and fixed under every closure but `government(fixgsav
+transfers)` (Section 12.1 table), which fixes $GSAV$ and frees $TRGADJ$: the
+government keeps its savings by paying more or less to households and
+enterprises, in proportion to their base transfers, as under a fiscal rule
+that passes revenue gains or losses on to households. The government must make
+such transfers in the base (error 459). Transfers are fixed in real terms
+(indexed to the CPI), as before, so the model stays homogeneous of degree zero
+in nominal values. $TRGADJ$ is not nominal. It may become negative, a lump-sum
+levy. Microsimulation (Section 11) scales each group's income from the
+government by $TRGADJ$. GAMS: `clgov = 6` (cge_closure.gms), with `TRGADJ`
+in EI3, EI9, the levels and cge_write.gms. Python reference: VARIABLES,
+INSTRUMENTS (`"transfers": ("TRGADJ", "trdg")`) and I3, I9; the fiscal case
+`rep_tariff_removal_transfers`.
+
+$TRGADJ$ is the last built-in variable (_cge_layout_std, after $QXAC$, so the
+numeric indexes of the others are unchanged). Its derivatives are exact:
+$\partial I3_d / \partial TRGADJ = -trdg_d CPI$, $\partial I3_d / \partial CPI
+= -trdg_d TRGADJ$ (_cge_jtrip, _cge_pattern), and in the dense row of I9
+$-CPI \sum_d trdg_d$ and $-(TRGADJ \sum_d trdg_d + trgg + trshi) - \ldots$
+(_cge_dense). Saved models from 0.5.2 to 0.58.0 lack it: _cge_use_trgadj
+inserts it after the built-in variables, at one and fixed, in x0, xcur,
+xscale, exists, fixed, nominal, derived and every stored solution, moves up
+by one each later position (user variables) in positive, bY, bX, swfix,
+swfree, bdlp, bdup, bdsp, bdcp, ubox, uaddp and the user equations' tokens of
+variables, lags and leads (codes 2, 9 and 11), records the equations again
+and rebuilds the Jacobian pattern. Older files (before 0.5.2) gain it with
+the other variables in _cge_use_upgrade.
+
+### 70.2 Symmetry, units and other solvers
+
+`cge_check, symmetry [epsilon(e)]` (default e = 0.01): with the selected
+simulation's parameters p and solution x, solve at t = e, -e, e/2, -e/2,
+with parameters _cge_par_interp(p0, p, t) and fixed values x0 + t (x - x0).
+With deviations relative to max(1, |x0|) (zero bases against the largest SAM
+entry), the even part s(t) = x(t) + x(-t) - 2 x0 = x''t² + O(t⁴) and the odd
+part o(t) = x(t) - x(-t) = 2x't + O(t³). The order is
+log(s_j(e) / s_j(e/2)) / log 2 for the element j with the largest |s(e)|,
+which must be within 0.1 of 2; if |s_j(e)| < 1e-7 the response is linear and
+the even part is checked against 1e-7 instead. max |o(e) - 2 o(e/2)| /
+max |o(e)| must be at most max(1e-6, 10e²) (Richardson: o(e) - 2o(e/2) =
+x'''e³/4, against o(e) ≈ 2x'e). A solve that fails reports a failure.
+
+`solvers`: the simulation solved from x0 with p and its fixed values,
+without the fallbacks (_cge_nofb), by Newton's method with linsolver 0
+(dense LU) on the reduced system, with linsolver 1 (sparse LU) on the full
+system, and with mode 1 (central differences, no Broyden updates); each
+within 1e-7 of x (relative, floor one). Then Powell's hybrid method alone
+(_cge_powell_point: solvenl, broydenpowell, on the full system, iterchng
+1e-13, nearzero 1e-20, converged if the largest scaled residual is at most
+1e-8), within 1e-6; skipped with constraints or above 500 equations (its Jacobian is dense, from differences).
+
+`units(λ)`: in three steps (ado). _cge_check_units_keep keeps the model
+(external cge__ukeep) and stores it with S and S0 times λ;
+_cge_check_units_cal, run quietly, repeats the calibration from calargs with
+the debt amounts times λ (_cge_scale_spec; matrices of factor quantities and
+emissions keep their units); _cge_check_units_run restores the kept model and
+compares. _cge_units_factors gives each element's factor from its values in
+the two models: 1, λ or 1/λ (relative 1e-8) where the base is not zero; where
+both are zero, the factor the nonzero elements share, else a default. Base:
+the count of existing elements without a factor must be zero. Shocks: each
+changed element of the parameters of _cge_par_interp takes its factor times
+its simulated value (a parameter zero at the base takes λ if it is a level:
+qg, qinv, trdg, trdr, trfr, frow, trgr, trrg, qshi, trshi, trshir, ddebt,
+fdebt, qlf, trgg, hs0, cprice, bprice; wmin and wref have none; the others 1),
+and each changed fixed value likewise; changed user parameters or an
+unknown factor stop the comparison (a failure). The proportional changes
+x/x0 of the two solutions must agree within 1e-7 (relative, floor one); a
+zero-base element is compared in levels against the largest SAM entry, with
+the factor (1 or λ) that agrees better. Skipped, with a note, with user
+definitions (variables, equations, parameters, cge_nest or cge_mpsge blocks),
+constraints or bounds, without recorded calibration options, when a matrix
+named in them is not in memory, or with another closure than the
+simulation's. The calibration failing is a failure; the model in memory is
+restored in every case.
+
+`all` adds symmetry, solvers and units(1000). The summary (`All checks
+passed` or the count failed) is displayed by the ado after every part.
+
+**Tests.** `tests/test_fiscal.do`: the transfers closure against the Python
+reference (`rep_tariff_removal_transfers`, TRGADJ 0.411), exact Jacobian,
+GSAV unchanged, TRGADJ one under other closures, error 459 without
+transfers; `tests/data/model_v058_user.cgem` (saved by 0.58.0 in Stata 13: a
+defined and a valued user variable, a user equation, a swap, a bound and a
+stored solution) loads, solves to the stored solution and solves under the
+transfers closure. `tests/test_checks_more.do`: symmetry, solvers and units
+on the synthetic SAM (order 2.0000, Newton routes 3e-14, Powell 6e-12, units
+3e-14), with debt and units(0.001), under the transfers closure; a stored
+solution changed by 1 per cent fails the solver checks; the skips and errors.
 
 ## References
 

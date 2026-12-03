@@ -26,6 +26,13 @@ quietly cge_results, sim(notariff_sales) clear nodisplay
 list variable base value if inlist(variable, "GSAV", "TQADJ", "TINSADJ", "GADJ"), noobs
 *<<
 
+*>> clos_transfers
+cge_closure, government(fixgsav transfers)
+quietly cge_solve, name(notariff_transfers)
+quietly cge_results, sim(notariff_transfers) clear nodisplay
+list variable element1 base value if inlist(variable, "GSAV", "TRGADJ", "TQADJ", "EH"), noobs
+*<<
+
 *>> clos_swap
 cge_shock, reset
 cge_closure, government(flexgsav) swap(QG(com_ser) GADJ)

@@ -1,0 +1,20 @@
+. quietly cge_closure, external(flexexr) savinv(savings) factors(cap:mobile)
+
+. cge_check, symmetry solvers units(1000)
+  [ok]   SAM balance (largest imbalance)                       0.00e+00
+  [ok]   benchmark replication (largest scaled residual)       3.55e-16
+  [ok]   closure is square (free variables minus equations)    0.00e+00
+Simulation notariff:
+  [ok]     solution (largest scaled residual)                  4.38e-14
+  [ok]     Walras's law (WALRAS)                               5.08e-14
+  [ok]     GDP identity (expenditure minus income)             5.68e-13
+           symmetry (e = .01): order of the even part            2.0000
+  [ok]     symmetry: that order less 2 (absolute)              7.20e-07
+  [ok]     symmetry: odd part, e less twice e/2 (tol .001)     6.96e-07
+  [ok]     solver Newton, dense LU, reduced (largest dev.)     2.20e-14
+  [ok]     solver Newton, sparse LU, full (largest dev.)       2.47e-14
+  [ok]     solver Newton, differenced Jacobian (largest dev.)  2.64e-14
+  [ok]     solver Powell's hybrid method (largest dev.)        6.16e-12
+  [ok]     units (SAM x 1000): base rescaled (failures)        0.00e+00
+  [ok]     units (SAM x 1000): changes (largest difference)    3.12e-14
+All checks passed

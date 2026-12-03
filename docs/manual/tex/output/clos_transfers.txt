@@ -1,0 +1,23 @@
+. cge_closure, government(fixgsav transfers)
+Closure
+  external account     flexexr
+  government           fixgsav:transfers
+  savings-investment   savings
+  numeraire            cpi
+  factor lab           mobile
+  factor cap           mobile
+
+. quietly cge_solve, name(notariff_transfers)
+
+. quietly cge_results, sim(notariff_transfers) clear nodisplay
+
+. list variable element1 base value if inlist(variable, "GSAV", "TRGADJ", "TQADJ", "EH"), noobs
+
+  +----------------------------------------+
+  | variable   element1   base       value |
+  |----------------------------------------|
+  |       EH        hhd    230   229.00756 |
+  |     GSAV                 3           3 |
+  |    TQADJ                 1           1 |
+  |   TRGADJ                 1   .41072093 |
+  +----------------------------------------+

@@ -12,4 +12,4 @@ Parameter tm changed for 3 element(s)
 
 . cge_solve, name(notariff_sales)
 Simulation notariff_sales solved in 7 iteration(s) (newton)
-Largest scaled residual  1.63e-14; WALRAS =  4.92e-14
+Largest scaled residual  1.56e-14; WALRAS =  3.44e-14

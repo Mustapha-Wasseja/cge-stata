@@ -3,7 +3,10 @@
 * Jacobian at the solution and a save-and-use round trip pass for the
 * standard model, for one with nests, emissions and a carbon price, and with
 * all(); they catch a stored solution that is not one; another closure skips
-* the path checks; errors.
+* the path checks; errors. From version 0.59.0 (Section 70): symmetry, other
+* solvers and units, on the standard model, with public debt and under the
+* transfers closure; a stored solution that is not one fails the solver
+* checks; the skips and errors.
 
 version 13.0
 
@@ -83,4 +86,75 @@ capture cge_check, steps(1)
 assert _rc == 198
 quietly cge_calibrate, `sigmas'
 capture cge_check, reverse
+assert _rc == 459
+
+* ---------------------------------------------------------------------
+* 6. Symmetry, other solvers and units (version 0.59.0, Section 70)
+* ---------------------------------------------------------------------
+capture mata: mata drop _tcm_sum()
+mata:
+// the SAM and base values of the model in memory, summed
+real scalar _tcm_sum()
+{
+    struct cge_model scalar M
+    M = _cge_load()
+    return(sum(M.S) + sum(M.x0))
+}
+end
+cge_synthetic, clear
+quietly cge_sam, labels(account)
+quietly cge_map, `stdmap'
+quietly cge_calibrate, `sigmas'
+cge_shock tm, value(0)
+cge_solve, name(notariff) tolerance(1e-12)
+mata: st_local("sum0", strofreal(_tcm_sum(), "%21.17g"))
+cge_check, symmetry solvers units(1000)
+assert r(failures) == 0
+* the model in memory is restored after the units check
+mata: st_local("sum1", strofreal(_tcm_sum(), "%21.17g"))
+assert `sum0' == `sum1'
+cge_check, symmetry epsilon(0.05) units(0.001)
+assert r(failures) == 0
+* public debt, in SAM units, is rescaled with the SAM
+quietly cge_calibrate, `sigmas' debt(domestic:100) interest(domestic:0.05)
+cge_shock rd, scale(2)
+cge_shock qg, scale(1.1)
+cge_solve, name(debt) tolerance(1e-12)
+cge_check, symmetry solvers units(1000)
+assert r(failures) == 0
+* the transfers closure, with every check
+quietly cge_calibrate, `sigmas'
+cge_closure, government(fixgsav transfers)
+cge_shock tm, value(0)
+cge_solve, name(transfers) tolerance(1e-12)
+cge_check, all
+assert r(failures) == 0
+* a stored solution that is not one: the four solvers disagree with it
+mata: _tcm_spoil()
+capture noisily cge_check, sim(transfers) solvers
+assert _rc == 9
+assert r(failures) == 4
+* skips: another closure, and user definitions for the units
+cge_solve, name(transfers) tolerance(1e-12)
+cge_closure, government(flexgsav)
+cge_check, sim(transfers) symmetry solvers units(1000)
+assert r(failures) == 0
+cge_closure, government(fixgsav transfers)
+cge_variable RGSAV = GSAV / CPI
+cge_solve, name(transfers) tolerance(1e-12)
+cge_check, units(1000)
+assert r(failures) == 0
+* errors
+capture noisily cge_check, units(1)
+assert _rc == 198
+capture noisily cge_check, units(-5)
+assert _rc == 198
+capture noisily cge_check, symmetry epsilon(0)
+assert _rc == 198
+capture noisily cge_check, symmetry epsilon(0.6)
+assert _rc == 198
+quietly cge_calibrate, `sigmas'
+capture noisily cge_check, symmetry
+assert _rc == 459
+capture noisily cge_check, units(1000)
 assert _rc == 459

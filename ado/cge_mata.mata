@@ -313,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.58.0")
+    return("0.59.0")
 }
 
 // =====================================================================
@@ -557,12 +557,12 @@ void _cge_layout_std(struct cge_model scalar M)
                "YF","YIF","YI","EH","YG","EG","GSAV","FSAV","TINS","MPS","TINSADJ","MPSADJ",
                "IADJ","GADJ","WFDIST","WALRAS","QT","QER","YSHI","SHIADJ","QSHI","EFF","HS",
                "TQADJ","TMADJ","TVADJ","PWE","QHA","LSW","LSM","DW","RM","RE","RA","QNA","PNA",
-               "PXAC","QXAC")'
+               "PXAC","QXAC","TRGADJ")'
     M.vset  = ("A","A","A","C","C","C","C","C","F","","","",
                "A","A","A","FA","CA","C","C","C","C","C","CH","C","C","F",
                "F","IF","D","H","","","","","D","D","","",
                "","","FA","","C","C","","","C","F","",
-               "","","","C","AH","F","F","F","C","C","A","NA","NA","AC","AC")'
+               "","","","C","AH","F","F","F","C","C","A","NA","NA","AC","AC","")'
 }
 
 real scalar _cge_vidx(struct cge_model scalar M, string scalar name)
@@ -4509,7 +4509,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     real matrix QA, QVA, QINTA, QF, QINT, QX, QD, QE, QM, QQ, QH, QG, QINV, QFS
     real matrix YF, YIF, YI, EH, YG, EG, GSAV, FSAV, TINS, MPS, TINSADJ, MPSADJ
     real matrix IADJ, GADJ, WFDIST, WALRAS, QT, QER, YSHI, SHIADJ, QSHI, EFF, HS
-    real matrix TQADJ, TMADJ, TVADJ, PWE, QHA, LSW, LSM, DW, RM, RE, RA, QNA, PNA, PXAC, QXAC
+    real matrix TQADJ, TMADJ, TVADJ, PWE, QHA, LSW, LSM, DW, RM, RE, RA, QNA, PNA, PXAC, QXAC, TRGADJ
     real matrix qxac, pxqx
     real rowvector sxac, lxac, rsac
     real matrix qf, rho, cessum, q3, wage, pvaqva, lhs, rhs, yif, z, vint
@@ -4557,6 +4557,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     RM = _cge_v(M, x, 58);    RE = _cge_v(M, x, 59);    RA = _cge_v(M, x, 60)
     QNA = _cge_v(M, x, 61);   PNA = _cge_v(M, x, 62)
     PXAC = _cge_v(M, x, 63);  QXAC = _cge_v(M, x, 64)
+    TRGADJ = _cge_v(M, x, 65)
 
     L = J(0, 1, .)
     R = J(0, 1, .)
@@ -4780,7 +4781,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
     if (M.ishi) yif[M.nI, .] = (p.tshi :* YF)'
     _cge_put(M, L, R, K, record, "I2", YIF, yif, J(M.nI, M.nF, 1))
     _cge_put(M, L, R, K, record, "I3", YI,
-             rowsum(YIF[|1, 1 \ nD, M.nF|]) + p.shii * DY + p.trdg :* CPI + p.trdr :* EXR
+             rowsum(YIF[|1, 1 \ nD, M.nF|]) + p.shii * DY + p.trdg :* (TRGADJ * CPI) + p.trdr :* EXR
              + p.hold :* (p.rd * p.ddebt) + rent[|M.nF + 1 \ M.nF + nD|], oneD)
     _cge_put(M, L, R, K, record, "I4", EH, p.hc :* DY[|1 \ nH|], oneH)
     // Supernumerary spending, counting home goods at PA (13.1)
@@ -4797,7 +4798,7 @@ void _cge_eq(struct cge_model scalar M, struct cge_par scalar p, real colvector 
              + sum(p.tf :* wage :* QF) + p.tfy' * YF
              + tau * _cge_co2use(M, p, QINT, QA, QH, QG, QINV, QSHI, 1), 1)
     _cge_put(M, L, R, K, record, "I9", EG,
-             PH' * QG + (sum(p.trdg) + p.trgg + p.trshi) * CPI + p.trrg * EXR
+             PH' * QG + (sum(p.trdg) * TRGADJ + p.trgg + p.trshi) * CPI + p.trrg * EXR
              + p.rd * p.ddebt + p.rf * p.fdebt * EXR, 1)
     _cge_put(M, L, R, K, record, "I10", TINS, p.tins0 :* TINSADJ, oneD)
     _cge_put(M, L, R, K, record, "I11", MPS, p.mps0 :* MPSADJ, oneD)
@@ -5597,6 +5598,7 @@ void _cge_calibrate(string scalar s_va, string scalar s_q, string scalar s_t, st
     _cge_setv(M, x0, "TQADJ", 1)
     _cge_setv(M, x0, "TMADJ", 1)
     _cge_setv(M, x0, "TVADJ", 1)
+    _cge_setv(M, x0, "TRGADJ", 1)
     _cge_setv(M, x0, "PWE", pwe)
     _cge_setv(M, x0, "QHA", HOME0)
     _cge_setv(M, x0, "LSW", J(nF, 1, 0))
@@ -6257,24 +6259,29 @@ void _cge_closure_apply(struct cge_model scalar M, string scalar ext, string sca
     else if (ext == "fixexr") _cge_fix(M, fixed, "EXR", 0)
     else _cge_fail("external() must be flexexr or fixexr", 198)
     // Government (model_spec.md, 12.1): with fixed savings, direct, sales,
-    // import or VAT rates adjust; the other tax scaling factors are fixed
-    inst = ("direct", "sales", "import", "vat")
-    adj = ("TINSADJ", "TQADJ", "TMADJ", "TVADJ")
+    // import or VAT rates adjust, or (from version 0.59.0, Section 70) the
+    // government's transfers to households and enterprises; the other
+    // scaling factors are fixed
+    inst = ("direct", "sales", "import", "vat", "transfers")
+    adj = ("TINSADJ", "TQADJ", "TMADJ", "TVADJ", "TRGADJ")
     tok = tokens(subinstr(gov, ":", " "))
     if (cols(tok) == 0) tok = "flexgsav"
     instrument = ""
     if (tok[1] == "flexgsav" & cols(tok) == 1) instrument = ""
     else if (tok[1] == "fixgsav" & cols(tok) <= 2) {
         instrument = (cols(tok) == 2 ? tok[2] : "direct")
-        if (!anyof(inst, instrument)) _cge_fail("government(fixgsav " + instrument + "): the adjusting tax is direct, sales, import or vat", 198)
+        if (!anyof(inst, instrument)) _cge_fail("government(fixgsav " + instrument + "): what adjusts is direct, sales, import, vat or transfers", 198)
     }
-    else _cge_fail("government() must be flexgsav, or fixgsav with direct, sales, import or vat", 198)
-    for (k = 1; k <= 4; k++) if (inst[k] != instrument) _cge_fix(M, fixed, adj[k], 0)
+    else _cge_fail("government() must be flexgsav, or fixgsav with direct, sales, import, vat or transfers", 198)
+    for (k = 1; k <= cols(inst); k++) if (inst[k] != instrument) _cge_fix(M, fixed, adj[k], 0)
     if (instrument != "") {
         _cge_fix(M, fixed, "GSAV", 0)
         rates = (instrument == "direct" ? M.p0.tins0 : (instrument == "sales" ? M.p0.tq :
-                 (instrument == "import" ? M.p0.tm : M.p0.tv)))
-        if (!any(rates)) _cge_fail("government(fixgsav " + instrument + "): that tax raises no revenue in the base", 459)
+                 (instrument == "import" ? M.p0.tm : (instrument == "vat" ? M.p0.tv : M.p0.trdg))))
+        if (!any(rates)) {
+            if (instrument == "transfers") _cge_fail("government(fixgsav transfers): the government makes no transfers to households or enterprises in the base", 459)
+            _cge_fail("government(fixgsav " + instrument + "): that tax raises no revenue in the base", 459)
+        }
     }
     gov = (instrument == "" ? "flexgsav" : (instrument == "direct" ? "fixgsav" : "fixgsav:" + instrument))
     if (si == "savings") _cge_fix(M, fixed, "MPSADJ", 0)
@@ -8804,6 +8811,7 @@ void _cge_pattern(struct cge_model scalar M, struct cge_par scalar p)
         _cge_sp(M, rowid, boff, pr, pc, "I3", cD, "TINS", k)
     }
     _cge_sp(M, rowid, boff, pr, pc, "I3", cD, "CPI", 1)
+    _cge_sp(M, rowid, boff, pr, pc, "I3", cD, "TRGADJ", 1)
     _cge_sp(M, rowid, boff, pr, pc, "I3", cD, "EXR", 1)
     // Rents received by households and enterprises (Section 16.1)
     for (k = 1; k <= nC; k++) {
@@ -8950,7 +8958,7 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     real matrix G, WFD, QF, YIF, QH, QINT
     real colvector PQ, QQ, QM, QE, PA, QA, QG, QINV, QER, YI, TINS, MPS, W, cQF, cWFD, cYIF
     real colvector QSHI, tq, tm, tv, PH, vbase, cQH, cQINT, PWE, pwe, YF
-    real scalar EXR, FSAV, nA, nF, nD, nH, f, r, A, B, c, TQADJ, TMADJ, TVADJ, CPI, co2, tau
+    real scalar EXR, FSAV, nA, nF, nD, nH, f, r, A, B, c, TQADJ, TMADJ, TVADJ, CPI, co2, tau, TRGADJ
     real colvector dph, lev, kc, cQE
 
     // a standalone model has no rows of exact derivatives (from version 0.13.0)
@@ -9064,7 +9072,10 @@ real matrix _cge_dense(struct cge_model scalar M, struct cge_par scalar p, real 
     G[r, _cge_vcols(M, "PQ")'] = -((1 :+ tv) :* QG)'
     G[r, _cge_vcols(M, "QG")'] = -PH'
     G[r, _cge_vcols(M, "TVADJ")] = -sum(p.tv :* PQ :* QG)
-    G[r, _cge_vcols(M, "CPI")] = -(sum(p.trdg) + p.trgg + p.trshi) - dph' * QG
+    // transfers to households and enterprises scaled by TRGADJ (from version 0.59.0)
+    TRGADJ = _cge_v(M, x, 65)
+    G[r, _cge_vcols(M, "CPI")] = -(sum(p.trdg) * TRGADJ + p.trgg + p.trshi) - dph' * QG
+    G[r, _cge_vcols(M, "TRGADJ")] = -sum(p.trdg) * CPI
     G[r, _cge_vcols(M, "EXR")] = -(p.trrg + p.rf * p.fdebt)
     // S1: factor markets
     for (f = 1; f <= nF; f++) {
@@ -9570,7 +9581,7 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     real matrix PA, PVA, PINTA, PX, PD, PE, PM, PQ, W, EXR, CPI
     real matrix QA, QVA, QINTA, QF, QINT, QX, QD, QE, QM, QQ, QH, QG, QINV, QFS
     real matrix YF, YI, EH, TINS, MPS, WFDIST, QT, QER, YSHI, EFF, HS
-    real matrix TQADJ, TMADJ, TVADJ, PWE, QHA, DW, RM, RE, RA, QNA, PNA, PXAC, QXAC
+    real matrix TQADJ, TMADJ, TVADJ, PWE, QHA, DW, RM, RE, RA, QNA, PNA, PXAC, QXAC, TRGADJ
     real matrix G, vint, IA, IF, IN, IC, eFA, eNA, eCA, eAC, eCH, eAH, eIF
     real matrix qf, rho, top, cessum, qna, Gq, Gn, rhom, cdm, z, wage, ftax, P, Rt, Rn, pnqn, nsum
     real matrix nested, qint, rf, rc, cdf, cdc, MF, MC, Own, Cross, Mem, ef, Ex, val, dq, m1, m2, m3, m4
@@ -9619,6 +9630,7 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     RM = _cge_v(M, x, 58);    RE = _cge_v(M, x, 59);    RA = _cge_v(M, x, 60)
     QNA = _cge_v(M, x, 61);   PNA = _cge_v(M, x, 62)
     PXAC = _cge_v(M, x, 63);  QXAC = _cge_v(M, x, 64)
+    TRGADJ = _cge_v(M, x, 65)
 
     tq = p.tq :* TQADJ
     tm = p.tm :* TMADJ
@@ -10097,7 +10109,8 @@ void _cge_jtrip(struct cge_model scalar M, struct cge_par scalar p, real colvect
     _cge_nzv(p.shii :* (J(nD, 1, 1) * ((1 :- MPS) :* YI)'), i, j, v)
     _cge_jd(M, T, bo, "I3", i, "TINS", j, v)
     _cge_jd(M, T, bo, "I3", _cge_rowi(nD, nF), "YIF", _cge_el(_cge_rowi(nD, nF), _cge_coli(nD, nF), nF), -1)
-    _cge_jd(M, T, bo, "I3", cD, "CPI", 1, -p.trdg)
+    _cge_jd(M, T, bo, "I3", cD, "CPI", 1, -p.trdg :* TRGADJ)
+    _cge_jd(M, T, bo, "I3", cD, "TRGADJ", 1, -p.trdg :* CPI)
     _cge_jd(M, T, bo, "I3", cD, "EXR", 1, -p.trdr)
     for (k = 1; k <= nD; k++) {
         if (!any(p.rrm :== nF + k) & !any(p.rre :== nF + k) & !any(p.rra :== nF + k)) continue
@@ -13076,6 +13089,7 @@ string scalar _cge_vdesc(struct cge_model scalar M, string scalar name)
         ("GSAV", "government savings") \ ("FSAV", "foreign savings") \ ("TINS", "direct tax rate") \
         ("MPS", "savings rate") \ ("TINSADJ", "direct tax scaling factor") \ ("TQADJ", "sales tax scaling factor") \
         ("TMADJ", "tariff scaling factor") \ ("TVADJ", "VAT scaling factor") \ ("MPSADJ", "savings rate scaling factor") \
+        ("TRGADJ", "scaling factor of government transfers") \
         ("IADJ", "investment scaling factor") \ ("GADJ", "government consumption scaling factor") \
         ("WFDIST", "wage distortion factor") \ ("EFF", "factor efficiency") \ ("DW", "days worked") \
         ("HS", "volume of health services") \ ("WALRAS", "slack of the savings-investment balance") \
@@ -13880,7 +13894,7 @@ void _cge_row(struct cge_model scalar M, real colvector x, string scalar label, 
 // =====================================================================
 
 void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real scalar seed,
-                | real scalar steps, real scalar rev, real scalar jac)
+                | real scalar steps, real scalar rev, real scalar jac, real scalar eps, real scalar solvers)
 {
     struct cge_model scalar M
     struct cge_par scalar p, q
@@ -13890,6 +13904,9 @@ void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real 
     if (args() < 5) steps = 0
     if (args() < 6) rev = 0
     if (args() < 7) jac = 0
+    // symmetry with step eps and other solvers (from version 0.59.0)
+    if (args() < 8) eps = 0
+    if (args() < 9) solvers = 0
 
     M = _cge_load()
     _cge_need(M, "sam")
@@ -13944,16 +13961,19 @@ void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real 
     // 67): its shocks applied in steps reach the same solution (path
     // independence); removed from its solution they return to the base
     // (reversal); and the exact Jacobian at its solution agrees with central
-    // differences. The closure must be the simulation's.
-    if (steps >= 2 | rev | jac) {
+    // differences. From version 0.59.0 (Section 70), the shocks scaled by
+    // plus and minus a small step (symmetry), and the simulation solved again
+    // by other methods (solvers). The closure must be the simulation's.
+    if (steps >= 2 | rev | jac | eps > 0 | solvers) {
         if (!rows(M.simname)) _cge_fail("these checks need a simulation: solve one first", 459)
         si = _cge_sim_index(M, sim)
         p = M.simp[si]
         x = M.simx[., si]
         same = (rows(M.simclosure) >= si ? M.simclosure[si] == _cge_closure_text(M) : 1)
-        if (!same & (steps >= 2 | rev)) {
-            printf("{txt}  Note: simulation %s was solved with another closure (%s); path and reversal checks skipped\n",
-                   M.simname[si], M.simclosure[si])
+        if (!same & (steps >= 2 | rev | eps > 0 | solvers)) {
+            printf("{txt}  Note: simulation %s was solved with another closure; its path, reversal,\n", M.simname[si])
+            printf("{txt}  symmetry and solver checks are skipped. Its closure:\n")
+            printf("{txt}  %s\n", M.simclosure[si])
         }
         if (steps >= 2 & same) {
             xk = M.x0
@@ -13980,11 +14000,348 @@ void _cge_check(string scalar sim, real scalar homog, real scalar perturb, real 
             m = max((m, st_numscalar("r(maxdiff)")))
             fails = fails + _cge_report("  exact Jacobian against central differences", m, 1e-6)
         }
+        if (eps > 0 & same) fails = fails + _cge_check_sym(M, p, x, eps, unit)
+        if (solvers & same) fails = fails + _cge_check_solvers(M, p, x, unit)
     }
 
+    // the summary is displayed by cge_check, after the checks that follow
     st_numscalar("r(failures)", fails)
-    if (fails) printf("{err}%f check(s) failed\n", fails)
-    else printf("{txt}All checks passed\n")
+}
+
+// Symmetry (from version 0.59.0; model_spec.md, Section 70): the
+// simulation's shocks (parameters and fixed values) scaled by t = e, -e,
+// e/2 and -e/2. Where the solution is a smooth function of t, the even part
+// x(t) + x(-t) - 2 x0 is x''t^2 plus terms in t^4, so its ratio at e and e/2
+// is 4: an order of 2 in t. The odd part x(t) - x(-t) is 2x't plus terms in
+// t^3, so that at e is twice that at e/2 up to a share of about e^2. A kink,
+// a switch of regime or a jump to another solution near the base breaks
+// either. Deviations are relative to the base, with a floor of one.
+real scalar _cge_check_sym(struct cge_model scalar M, struct cge_par scalar p, real colvector x,
+                           real scalar eps, real colvector unit)
+{
+    struct cge_par scalar q
+    real matrix X
+    real colvector t, s1, s2, o1, o2, d
+    real scalar k, j, conv, iter, err, fails, big, ord, tol
+    string scalar method
+    t = (eps \ -eps \ eps / 2 \ -eps / 2)
+    X = J(rows(M.x0), 4, .)
+    for (k = 1; k <= 4; k++) {
+        q = _cge_par_interp(M.p0, p, t[k])
+        X[., k] = _cge_solve_point(M, q, M.x0 + t[k] :* (x - M.x0), M.x0, 1e-12, 100, 0, conv, iter, err, method)
+        if (!conv) return(_cge_report(sprintf("  symmetry: the shocks times %g, solved", t[k]), ., 0))
+    }
+    d = rowmax((unit, abs(M.x0)))
+    s1 = select((X[., 1] + X[., 2] - 2 :* M.x0) :/ d, M.exists)
+    s2 = select((X[., 3] + X[., 4] - 2 :* M.x0) :/ d, M.exists)
+    o1 = select((X[., 1] - X[., 2]) :/ d, M.exists)
+    o2 = select((X[., 3] - X[., 4]) :/ d, M.exists)
+    big = max(abs(o1))
+    if (big < 1e-10) {
+        printf("{txt}  Note: the simulation moves no variable; the symmetry check is skipped\n")
+        return(0)
+    }
+    fails = 0
+    // the order of the even part, from its largest element; below 1e-7 the
+    // response is linear in t to within the solver's accuracy
+    j = order(-abs(s1), 1)[1]
+    if (abs(s1[j]) < 1e-7) {
+        fails = fails + _cge_report("  symmetry: even part, a linear response (largest)", abs(s1[j]), 1e-7)
+    }
+    else {
+        ord = (s1[j] / s2[j] > 0 ? ln(s1[j] / s2[j]) / ln(2) : .)
+        printf("{txt}         %-52s {res}%9.4f\n", sprintf("  symmetry (e = %g): order of the even part", eps), ord)
+        fails = fails + _cge_report("  symmetry: that order less 2 (absolute)", abs(ord - 2), 0.1)
+    }
+    tol = max((1e-6, 10 * eps^2))
+    fails = fails + _cge_report(sprintf("  symmetry: odd part, e less twice e/2 (tol %g)", tol),
+                                max(abs(o1 - 2 :* o2)) / big, tol)
+    return(fails)
+}
+
+// Other solvers (from version 0.59.0; Section 70): the simulation solved
+// again from the base by Newton's method with the dense LU on the reduced
+// system, with the sparse LU on the full system, and with a Jacobian from
+// central differences, each without the fallbacks, and by Powell's hybrid
+// method alone; each solution is compared with the stored one
+real scalar _cge_check_solvers(struct cge_model scalar M, struct cge_par scalar p, real colvector x,
+                               real colvector unit)
+{
+    struct cge_model scalar K
+    struct cge_sys scalar S
+    real colvector xs, d
+    real scalar fails, k, conv, iter, err, nofb
+    string scalar method
+    string rowvector lab
+    lab = ("Newton, dense LU, reduced", "Newton, sparse LU, full", "Newton, differenced Jacobian")
+    d = rowmax((unit, abs(x)))
+    fails = 0
+    nofb = _cge_nofb(-1)
+    (void) _cge_nofb(1)
+    for (k = 1; k <= 3; k++) {
+        K = M
+        K.linsolver = (k == 1 ? 0 : (k == 2 ? 1 : M.linsolver))
+        xs = _cge_solve_point(K, p, x, M.x0, 1e-12, 200, 0, conv, iter, err, method, k == 2, (k == 3))
+        fails = fails + _cge_report("  solver " + lab[k] + " (largest dev.)",
+                                    (conv ? max(select(abs(xs - x) :/ d, M.exists)) : .), 1e-7)
+    }
+    (void) _cge_nofb(nofb)
+    // Powell's method holds the Jacobian dense, and has no form for
+    // constraints
+    S = _cge_sys_make(M, 0)
+    if (rows(M.bY)) printf("{txt}  Note: the model has constraints; Powell's hybrid method is skipped\n")
+    else if (S.neq > 500) {
+        printf("{txt}  Note: more than 500 equations; Powell's hybrid method is skipped\n")
+    }
+    else {
+        xs = _cge_powell_point(M, p, x, M.x0, conv)
+        fails = fails + _cge_report("  solver Powell's hybrid method (largest dev.)",
+                                    (conv ? max(select(abs(xs - x) :/ d, M.exists)) : .), 1e-6)
+    }
+    return(fails)
+}
+
+// Powell's hybrid method alone (solvenl) on the full system from start,
+// with the fixed values of xfix; conv is 1 if it converged to a scaled
+// residual within 1e-8
+real colvector _cge_powell_point(struct cge_model scalar M, struct cge_par scalar p, real colvector xfix,
+                                 real colvector start, real scalar conv)
+{
+    struct cge_sys scalar S
+    real colvector isfree, x
+    transmorphic SV
+    real scalar rc
+    S = _cge_sys_make(M, 0)
+    SV = solvenl_init()
+    solvenl_init_evaluator(SV, &_cge_solvenl_eval())
+    solvenl_init_type(SV, "zero")
+    solvenl_init_technique(SV, "broydenpowell")
+    isfree = J(rows(xfix), 1, 0)
+    isfree[S.free] = J(rows(S.free), 1, 1)
+    solvenl_init_narguments(SV, 3)
+    solvenl_init_argument(SV, 1, M)
+    solvenl_init_argument(SV, 2, p)
+    solvenl_init_argument(SV, 3, (xfix, isfree, J(rows(xfix), 1, 0)))
+    solvenl_init_iter_log(SV, "off")
+    solvenl_init_conv_maxiter(SV, 1000)
+    solvenl_init_conv_iterchng(SV, 1e-13)
+    solvenl_init_conv_nearzero(SV, 1e-20)
+    solvenl_init_startingvals(SV, start[S.free] :/ M.xscale[S.free])
+    rc = _solvenl_solve(SV)
+    x = xfix
+    if (rc == 0) x[S.free] = solvenl_result_values(SV) :* M.xscale[S.free]
+    conv = (rc == 0 ? _cge_maxres(M, p, x) <= 1e-8 : 0)
+    return(x)
+}
+
+// Units (from version 0.59.0; Section 70), in three steps around a quiet
+// calibration. 1. The model is kept, and the one in memory given the SAM
+// times lam; st_local uok is 1 if the check can be made.
+void _cge_check_units_keep(string scalar sim, real scalar lam)
+{
+    struct cge_model scalar M, K
+    pointer() scalar q
+    real scalar si, ok
+    string scalar why
+    M = _cge_load()
+    if (lam <= 0 | lam >= .) _cge_fail("units() must be positive", 198)
+    if (!rows(M.simname)) _cge_fail("units() needs a simulation: solve one first", 459)
+    si = _cge_sim_index(M, sim)
+    why = ""
+    if (rows(M.simclosure) >= si) if (M.simclosure[si] != _cge_closure_text(M)) why = "simulation " + M.simname[si] + " was solved with another closure"
+    if (why == "" & cols(M.calargs) < 10) why = "the model does not record its calibration"
+    // values in levels that the check cannot rescale
+    if (why == "" & (M.nuv | rows(M.uedef) | rows(M.updef) | rows(M.unest) | rows(M.umps))) why = "the model has user definitions, whose values may be in levels"
+    if (why == "" & (rows(M.bY) | rows(M.bddef))) why = "the model has constraints or bounds, which are in levels"
+    // matrices named in the calibration must still be in memory
+    if (why == "" & cols(M.calargs) >= 4) if (M.calargs[4] != "") if (!rows(st_matrix(M.calargs[4]))) why = "matrix " + M.calargs[4] + " of the calibration is not in memory"
+    if (why == "" & cols(M.calargs) >= 30) if (M.calargs[30] != "") if (!rows(st_matrix(M.calargs[30]))) why = "matrix " + M.calargs[30] + " of the calibration is not in memory"
+    ok = (why == "")
+    st_local("uok", strofreal(ok))
+    if (!ok) {
+        printf("{txt}  Note: %s;\n  the units check is skipped\n", why)
+        return
+    }
+    if ((q = findexternal("cge__ukeep")) == NULL) q = crexternal("cge__ukeep")
+    *q = M
+    K = M
+    K.S = lam :* M.S
+    K.S0 = lam :* M.S0
+    _cge_store(K)
+}
+
+// 2. The calibration repeated (run quietly by cge_check), with public debt,
+// the one option in SAM units, times lam
+void _cge_check_units_cal(real scalar lam)
+{
+    struct cge_model scalar M
+    string rowvector c
+    M = _cge_load()
+    c = M.calargs
+    if (cols(c) < 33) c = c, J(1, 33 - cols(c), "")
+    c[12] = _cge_scale_spec(c[12], lam)
+    _cge_calibrate(c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10],
+                   c[11], c[12], c[13], c[14], c[15], c[16], c[17], c[18], c[19], c[20], c[21],
+                   c[22], c[23], c[24], c[25], c[26], c[27], c[28], c[29], c[30], c[31], c[32], c[33])
+}
+
+// Each number of a spec of name:# pairs times lam
+string scalar _cge_scale_spec(string scalar s, real scalar lam)
+{
+    string rowvector t
+    string scalar out, nm
+    real scalar k, i, v
+    t = tokens(s)
+    out = ""
+    for (k = 1; k <= cols(t); k++) {
+        i = strpos(t[k], ":")
+        nm = (i ? substr(t[k], 1, i) : "")
+        v = strtoreal(i ? substr(t[k], i + 1, .) : t[k])
+        out = out + (k > 1 ? " " : "") + (v < . ? nm + strofreal(lam * v, "%21.17g") : t[k])
+    }
+    return(out)
+}
+
+// The factors by which the elements of a parameter or variable scale, from
+// their values in the SAM's units in the original model (v0) and in the
+// rescaled one (w0): 1, lam or 1 / lam for each nonzero element; for an
+// element zero in both, the factor of the nonzero elements if they share one,
+// else dflt; missing for an element that matches none
+real colvector _cge_units_factors(real colvector v0, real colvector w0, real scalar lam, real scalar dflt)
+{
+    real colvector f, nz, r, c, sel
+    real scalar k, common
+    f = J(rows(v0), 1, .)
+    nz = (v0 :!= 0)
+    r = w0 :/ (v0 + (1 :- nz))
+    c = (1 \ lam \ 1 / lam)
+    for (k = 1; k <= 3; k++) {
+        sel = selectindex(nz :& (abs(r :/ c[k] :- 1) :<= 1e-8))
+        if (rows(sel) & cols(sel)) f[sel] = J(rows(sel), 1, c[k])
+    }
+    sel = selectindex(nz)
+    common = dflt
+    if (rows(sel) & cols(sel)) {
+        if (!hasmissing(f[sel])) if (min(f[sel]) == max(f[sel])) common = f[sel[1]]
+    }
+    sel = selectindex((1 :- nz) :& (w0 :== 0))
+    if (rows(sel) & cols(sel)) f[sel] = J(rows(sel), 1, common)
+    return(f)
+}
+
+// 3. The simulation's shocks applied to the rescaled model, as the same
+// changes in the units of each element of a parameter or fixed variable; the
+// proportional changes of every variable must be the same. The kept model is
+// restored. rc is the return code of the calibration.
+void _cge_check_units_run(string scalar sim, real scalar lam, real scalar rc)
+{
+    struct cge_model scalar M, K
+    struct cge_par scalar p, q
+    pointer() scalar pk
+    string matrix P
+    string colvector lev
+    real matrix A
+    real colvector xfix, xs, x, v0, v1, w1, f, pos, sel, fix, d0, d1, dd, nz, g
+    real scalar fails, si, k, conv, iter, err, scale, bad, dflt
+    string scalar method, badname
+    pk = findexternal("cge__ukeep")
+    if (pk == NULL) _cge_fail("cge internal error: no model kept for the units check", 3498)
+    M = *pk
+    rmexternal("cge__ukeep")
+    K = _cge_load()
+    _cge_store(M)
+    fails = 0
+    if (rc) {
+        fails = _cge_report(sprintf("  units (SAM x %g): calibration", lam), ., 0)
+        st_numscalar("r(failures)", st_numscalar("r(failures)") + fails)
+        return
+    }
+    K.swfix = M.swfix
+    K.swfree = M.swfree
+    _cge_closure_apply(K, M.c_ext, M.c_gov, M.c_si, M.c_num, M.c_fac)
+    si = _cge_sim_index(M, sim)
+    p = M.simp[si]
+    x = M.simx[., si]
+    scale = max((1, max(abs(M.S))))
+    // 1. the base: each element in the same units, or lam or 1 / lam times
+    bad = 0
+    badname = ""
+    for (k = 1; k <= rows(M.vname); k++) {
+        pos = _cge_vpos(M, k)
+        if (!rows(pos)) continue
+        f = _cge_units_factors(M.x0[pos], K.x0[pos], lam, 1)
+        if (hasmissing(select(f, M.exists[pos]))) {
+            bad = bad + sum(M.exists[pos] :& (f :>= .))
+            if (badname == "") badname = M.vname[k]
+        }
+    }
+    fails = fails + _cge_report(sprintf("  units (SAM x %g): base rescaled (failures)", lam), bad, 0)
+    if (bad) printf("{txt}         the first variable that is not: {res}%s\n", badname)
+    // 2. the shocks: each element of a parameter that changed, in its units
+    // in the rescaled model; a parameter zero at the base takes the units of
+    // values if it is a level, and others their own
+    lev = ("qg", "qinv", "trdg", "trdr", "trfr", "frow", "trgr", "trrg", "qshi", "trshi", "trshir",
+           "ddebt", "fdebt", "qlf", "trgg", "hs0", "cprice", "bprice")'
+    P = _cge_gams_params() \ ("mort", "mort", "") \ ("tf", "tf", "FA")
+    q = K.p0
+    bad = 0
+    badname = ""
+    for (k = 1; k <= rows(P); k++) {
+        A = _cge_par_get(p, P[k, 1])
+        v0 = colshape(_cge_par_get(M.p0, P[k, 1]), 1)
+        v1 = colshape(A, 1)
+        if (rows(v0) != rows(v1) | !rows(v0)) continue
+        sel = selectindex(v1 :!= v0)
+        if (!rows(sel) | !cols(sel)) continue
+        dflt = (anyof(lev, P[k, 1]) ? lam : (anyof(("wmin", "wref"), P[k, 1]) ? . : 1))
+        w1 = colshape(_cge_par_get(K.p0, P[k, 1]), 1)
+        f = _cge_units_factors(v0, w1, lam, dflt)
+        if (hasmissing(f[sel])) {
+            bad++
+            if (badname == "") badname = P[k, 1]
+            continue
+        }
+        w1[sel] = f[sel] :* v1[sel]
+        _cge_par_set(q, P[k, 1], colshape(w1, cols(A)))
+    }
+    if (rows(p.upval)) if (p.upval != M.p0.upval) {
+        bad++
+        if (badname == "") badname = "user parameters"
+    }
+    // fixed values that changed, in the units of each element
+    xfix = K.x0
+    fix = M.fixed :* M.exists
+    for (k = 1; k <= rows(M.vname); k++) {
+        pos = _cge_vpos(M, k)
+        if (!rows(pos)) continue
+        sel = selectindex(fix[pos] :& (x[pos] :!= M.x0[pos]))
+        if (!rows(sel) | !cols(sel)) continue
+        f = _cge_units_factors(M.x0[pos], K.x0[pos], lam, .)
+        if (hasmissing(f[sel])) {
+            bad++
+            if (badname == "") badname = M.vname[k]
+            continue
+        }
+        xfix[pos[sel]] = f[sel] :* x[pos[sel]]
+    }
+    if (bad) {
+        printf("{txt}  Note: the units of the change in %s are not known; the shocks cannot be rescaled\n", badname)
+        fails = fails + _cge_report(sprintf("  units (SAM x %g): the shocks rescaled", lam), ., 0)
+        st_numscalar("r(failures)", st_numscalar("r(failures)") + fails)
+        return
+    }
+    xs = _cge_solve_point(K, q, xfix, K.x0, 1e-12, 100, 0, conv, iter, err, method)
+    // proportional changes where the base is not zero; elsewhere the levels,
+    // in the units that agree better (1 or lam), against the SAM's scale
+    nz = (M.x0 :!= 0)
+    d0 = x :/ (M.x0 + (1 :- nz))
+    d1 = xs :/ (K.x0 + (1 :- nz))
+    dd = nz :* (abs(d1 - d0) :/ rowmax((J(rows(d0), 1, 1), abs(d0))))
+    g = rowmin((abs(xs - x), abs(xs / lam - x))) :/ rowmax((J(rows(x), 1, scale), abs(x)))
+    dd = dd + (1 :- nz) :* g
+    fails = fails + _cge_report(sprintf("  units (SAM x %g): changes (largest difference)", lam),
+                                (conv ? max(select(dd, M.exists)) : .), 1e-7)
+    st_numscalar("r(failures)", st_numscalar("r(failures)") + fails)
 }
 
 // Save and use (from version 0.56.0): the model in memory kept before cge_save,
@@ -14024,7 +14381,6 @@ void _cge_check_rt()
     }
     fails = fails + _cge_report("  save and use: simulations solved again (largest deviation)", w, 1e-7)
     st_numscalar("r(failures)", st_numscalar("r(failures)") + fails)
-    if (fails) printf("{err}%f round-trip check(s) failed\n", fails)
 }
 
 real scalar _cge_report(string scalar label, real scalar value, real scalar tol)
@@ -14751,6 +15107,71 @@ void _cge_use_upgrade(struct cge_model scalar M)
     _cge_pattern(M, M.p0)
 }
 
+// Files saved from version 0.5.2 to 0.58.0 have no TRGADJ, the scaling
+// factor of government transfers (version 0.59.0, model_spec.md, Section 70).
+// It is inserted after the built-in variables, at one and fixed; the
+// positions of the user variables that follow move up one, in the stored
+// solutions and in every item that records a position. The Jacobian pattern
+// is rebuilt.
+void _cge_use_trgadj(struct cge_model scalar M)
+{
+    real scalar at, n, k
+    real colvector L, R, K
+    n = rows(M.x0)
+    // the position after which TRGADJ goes: before the first user variable
+    at = (M.nuv ? M.voff[rows(M.vname) - M.nuv + 1] : n)
+    _cge_layout(M)
+    k = _cge_vidx(M, "TRGADJ")
+    if (!k | M.voff[k] != at | M.voff[rows(M.voff)] + M.vrows[rows(M.vrows)] * M.vcols[rows(M.vcols)] != n + 1) {
+        _cge_fail("cge internal error: the saved model's variables do not match", 3498)
+    }
+    M.x0 = _cge_ins1(M.x0, at, 1)
+    M.xcur = _cge_ins1(M.xcur, at, 1)
+    M.xscale = _cge_ins1(M.xscale, at, 1)
+    M.exists = _cge_ins1(M.exists, at, 1)
+    M.fixed = _cge_ins1(M.fixed, at, 1)
+    M.nominal = _cge_ins1(M.nominal, at, 0)
+    M.positive = _cge_shiftpos(M.positive, at)
+    if (rows(M.derived) == n) M.derived = _cge_ins1(M.derived, at, 0)
+    if (rows(M.simx) == n) M.simx = (at ? M.simx[|1, 1 \ at, .|] : J(0, cols(M.simx), .)) \
+                                    J(1, cols(M.simx), 1) \
+                                    (at < n ? M.simx[|at + 1, 1 \ n, .|] : J(0, cols(M.simx), .))
+    // positions recorded by the positive variables, constraints, swaps,
+    // bounds, scales, box pairs, variables added to equations and the user
+    // equations' variables, lags and leads (codes 2, 9 and 11)
+    M.bY = _cge_shiftpos(M.bY, at)
+    M.bX = _cge_shiftpos(M.bX, at)
+    M.swfix = _cge_shiftpos(M.swfix, at)
+    M.swfree = _cge_shiftpos(M.swfree, at)
+    M.bdlp = _cge_shiftpos(M.bdlp, at)
+    M.bdup = _cge_shiftpos(M.bdup, at)
+    M.bdsp = _cge_shiftpos(M.bdsp, at)
+    M.bdcp = _cge_shiftpos(M.bdcp, at)
+    if (rows(M.ubox) & cols(M.ubox) >= 2) M.ubox[., 2] = _cge_shiftpos(M.ubox[., 2], at)
+    if (rows(M.uaddp) & cols(M.uaddp) >= 2) M.uaddp[., 2] = _cge_shiftpos(M.uaddp[., 2], at)
+    if (rows(M.utok) & cols(M.utok) >= 2) {
+        for (k = 1; k <= rows(M.utok); k++) {
+            if (anyof((2, 9, 11), M.utok[k, 1])) M.utok[k, 2] = M.utok[k, 2] + (M.utok[k, 2] > at)
+        }
+    }
+    _cge_eq(M, M.p0, M.x0, L, R, K, 1)
+    if (sum(K) != M.neq) _cge_fail("cge internal error: the saved model's equations do not match", 3498)
+    _cge_pattern(M, M.p0)
+}
+
+// Vector v with value a inserted after its element at (at the start for 0)
+real colvector _cge_ins1(real colvector v, real scalar at, real scalar a)
+{
+    return((at ? v[|1 \ at|] : J(0, 1, .)) \ a \ (at < rows(v) ? v[|at + 1 \ rows(v)|] : J(0, 1, .)))
+}
+
+// Positions after at move up one
+real colvector _cge_shiftpos(real colvector v, real scalar at)
+{
+    if (!rows(v)) return(v)
+    return(v :+ (v :> at))
+}
+
 void _cge_use(string scalar fn)
 {
     struct cge_model scalar M
@@ -14861,6 +15282,8 @@ void _cge_use(string scalar fn)
             M.xac = J(M.n, M.nC, 0)
         }
         if (!_cge_vidx(M, "QXAC")) _cge_use_upgrade(M)
+        // Files saved before version 0.59.0: no scaling factor of transfers
+        else if (!_cge_vidx(M, "TRGADJ")) _cge_use_trgadj(M)
         // Files saved before version 0.6.1: no user variables or equations
         if (M.nuv >= .) M.nuv = 0
     }
@@ -20034,8 +20457,9 @@ real scalar _cge_ms_ratio(struct cge_model scalar M, struct cge_par scalar p, re
     if (src == "fixed") return(1)
     if (src == "cpi") return(cpi / cpi0)
     if (src == "gov") {
-        a = M.p0.trdg[h] * cpi0
-        b = p.trdg[h] * cpi
+        // scaled by TRGADJ (from version 0.59.0)
+        a = M.p0.trdg[h] * cpi0 * _cge_vn(M, M.x0, "TRGADJ")
+        b = p.trdg[h] * cpi * _cge_vn(M, x, "TRGADJ")
         return(a == 0 ? cpi / cpi0 : b / a)
     }
     if (src == "row") {
@@ -24104,7 +24528,7 @@ real scalar _cge_gams_scenario(struct cge_model scalar M, struct cge_par scalar 
         fput(fh, "clext = " + (cl[1] == "flexexr" ? "1" : "2") + ";")
         gov = cl[2]
         code = (gov == "flexgsav" ? 1 : (gov == "fixgsav" ? 2 : (gov == "fixgsav:sales" ? 3 :
-               (gov == "fixgsav:import" ? 4 : 5))))
+               (gov == "fixgsav:import" ? 4 : (gov == "fixgsav:vat" ? 5 : 6)))))
         fput(fh, "clgov = " + strofreal(code) + ";")
         fput(fh, "clsi = " + (cl[3] == "savings" ? "1" : "2") + ";")
         fput(fh, "clnum = " + (cl[4] == "cpi" ? "1" : "2") + ";")

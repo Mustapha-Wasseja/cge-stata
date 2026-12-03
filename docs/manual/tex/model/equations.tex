@@ -330,7 +330,7 @@ domestic public debt it holds, and any rents:
 \begin{equation}
 \begin{split}
 \V{YI}_d = {}& \sum_f \V{YIF}_{df} + \sum_{d' \in D} \V{shii}_{dd'}\,(1 - \V{MPS}_{d'})(1 - \V{TINS}_{d'})\,\V{YI}_{d'}\\
-&+ \V{trnsfr}_{d,gov}\,\V{CPI} + \V{trnsfr}_{d,row}\,\V{EXR} + \V{hold}_d\,r^d\,\V{DD} + R_d
+&+ \V{trnsfr}_{d,gov}\,\V{TRGADJ}\,\V{CPI} + \V{trnsfr}_{d,row}\,\V{EXR} + \V{hold}_d\,r^d\,\V{DD} + R_d
 \end{split}
 \tag{I3}\label{eq:I3}
 \end{equation}
@@ -402,7 +402,7 @@ Government spending is its consumption, its transfers, and the interest on
 public debt:
 \begin{equation}
 \begin{split}
-\V{EG} = {}& \sum_c \V{PH}_c\,\V{QG}_c + \sum_d \V{trnsfr}_{d,gov}\,\V{CPI} + \V{trnsfr}_{gov,gov}\,\V{CPI}
+\V{EG} = {}& \sum_c \V{PH}_c\,\V{QG}_c + \V{TRGADJ} \sum_d \V{trnsfr}_{d,gov}\,\V{CPI} + \V{trnsfr}_{gov,gov}\,\V{CPI}
   + \V{trnsfr}_{shi,gov}\,\V{CPI}\\
 &+ \V{trnsfr}_{row,gov}\,\V{EXR} + r^d\,\V{DD} + r^f\,\V{DF}\,\V{EXR}
 \end{split}

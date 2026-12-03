@@ -5,6 +5,33 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.59.0
+
+Version 0.59.0 adds a fiscal closure and three checks of a simulation.
+
+- `cge_closure, government(fixgsav transfers)` keeps government savings
+  fixed by scaling the government's transfers to households and enterprises
+  instead of a tax rate. The new variable `TRGADJ`, one in the base and fixed
+  under every other closure, multiplies each transfer, which stays indexed
+  to the consumer price index. Microsimulation groups receive their income
+  from the government scaled alike. Models saved by earlier versions gain
+  the variable when loaded, with their user definitions unchanged.
+- `cge_check, symmetry` solves the model with the simulation's shocks scaled
+  by plus and minus a small step and half of it: the even part of the
+  response must shrink with the square of the step and the odd part in
+  proportion to it, which a kink, a switch of regime or a jump to another
+  solution breaks. `epsilon()` sets the step.
+- `cge_check, solvers` solves the simulation again by Newton's method with
+  the dense and the sparse LU and with a Jacobian from central differences,
+  each without fallbacks, and by Powell's hybrid method, and compares each
+  solution with the stored one.
+- `cge_check, units(#)` calibrates the model again with the SAM, and public
+  debt, multiplied by `#`, applies the simulation's shocks in the new units
+  and checks that every variable changes in the same proportion. The model
+  in memory is not changed.
+- `cge_check, all` adds the three checks; the summary line now follows every
+  check, including the round trip.
+
 ## 0.58.0
 
 Version 0.58.0 extends the SAM tools.

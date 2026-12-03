@@ -6,9 +6,10 @@
 calibrated model and reports each as \cmd{[ok]} or \cmd{[fail]}, with the value
 tested. It always checks the balance of the SAM, benchmark replication and the
 closure; after a simulation it also checks the simulation's solution, Walras's
-law and the GDP identity; and on request it checks homogeneity and that the
-solver returns to the base from perturbed starting values. \cmd{cge_check}
-exits with error 9 if any check fails.
+law and the GDP identity; and on request it checks homogeneity, that the solver
+returns to the base from perturbed starting values, and a simulation's path,
+reversal, Jacobian, symmetry, units and agreement between solvers.
+\cmd{cge_check} exits with error 9 if any check fails.
 
 \cgesec{Quick start}
 
@@ -24,6 +25,10 @@ cge_check, homogeneity perturb(0.1)
 Check the simulation \cmd{notariff}, with another seed for the perturbed start
 \begin{stcode}
 cge_check, sim(notariff) perturb(0.1) seed(2026)
+\end{stcode}
+Check the symmetry of the response, other solvers, and the SAM in thousands
+\begin{stcode}
+cge_check, symmetry solvers units(1000)
 \end{stcode}
 
 \cgesec{Syntax}
@@ -43,6 +48,10 @@ cge_check, sim(notariff) perturb(0.1) seed(2026)
 \opt{rev}{erse} & reversal: the shocks removed from the solution return the base\\
 \opt{jac}{obian} & the exact Jacobian at the solution against central differences\\
 \opt{round}{trip} & save and use: the same base and solutions, solved again\\
+\opt{sym}{metry} & the response to the shocks scaled by $\pm e$ and $\pm e/2$\\
+\optarg{eps}{ilon}{\#} & $e$ of \cmd{symmetry}; default \texttt{0.01}\\
+\opt{solv}{ers} & the simulation solved again by other methods\\
+\optarg{unit}{s}{\#} & the model calibrated again with the SAM times \#\\
 \opt{}{all} & every check\\
 \end{opttable}
 
@@ -82,9 +91,31 @@ the full system.
 then checks the base and the stored solutions and solves each simulation
 again from the base.
 
+\item[\opt{sym}{metry}] (from version 0.59.0) solves the model with the
+simulation's shocks scaled by $e$, $-e$, $e/2$ and $-e/2$, and checks that
+the even part of the response shrinks with $e^2$ and the odd part with $e$
+(\secref{sec:check-more}).
+
+\item[\optarg{eps}{ilon}{\#}] sets $e$, the step of \opt{sym}{metry}; it must
+be above 0 and at most 0.5. The default is 0.01.
+
+\item[\opt{solv}{ers}] solves the simulation again from the base by Newton's
+method with the dense LU on the reduced system, with the sparse LU on the
+full system and with a Jacobian from central differences, without the
+fallbacks of \manref{cge_solve}, and by Powell's hybrid method alone (up to
+500 equations, in models without constraints), and compares each solution
+with the stored one.
+
+\item[\optarg{unit}{s}{\#}] calibrates the model again, quietly, with every
+value of the SAM, and public debt, multiplied by \#, applies the simulation's
+shocks in the new units, and compares the proportional changes. \# must be
+positive and not 1; 1000 measures the SAM in thousands instead of millions.
+The model in memory is not changed.
+
 \item[\opt{}{all}] runs every check: \opt{hom}{ogeneity},
 \optarg{pert}{urb}{0.05}, \optarg{step}{s}{4}, \opt{rev}{erse},
-\opt{jac}{obian} and \opt{round}{trip}.
+\opt{jac}{obian}, \opt{sym}{metry}, \opt{solv}{ers},
+\optarg{unit}{s}{1000} and \opt{round}{trip}.
 \end{optdesc}
 
 \cgesec{Remarks and examples}
@@ -104,6 +135,11 @@ Walras's law & $|\V{WALRAS}|$ in the solution & $10^{-8}\,m$\\
 GDP identity & GDP by expenditure minus GDP by income, in absolute value & $10^{-8}\,m$\\
 homogeneity & largest relative deviation from twice the nominal values and the base quantities & $10^{-8}$\\
 perturbed start & largest relative deviation from the base & $10^{-7}$\\
+symmetry: order & order of the even part, less 2, in absolute value & 0.1\\
+symmetry: odd part & largest $|o(e) - 2\,o(e/2)|$, as a share of the largest $|o(e)|$ & $\max(10^{-6}, 10e^2)$\\
+other solvers & largest relative deviation from the stored solution & $10^{-7}$ (Powell $10^{-6}$)\\
+units: base & base values in neither the same units nor $\lambda$ times & 0\\
+units: changes & largest difference in the proportional changes & $10^{-7}$\\
 \bottomrule
 \end{cgetable}
 
@@ -129,13 +165,13 @@ After calibration, with no simulation, three checks are run:
 After a tariff removal, the solution of the simulation is checked as well,
 with the homogeneity and perturbed-start checks:
 \stlog{check_sim}
-The solution's largest scaled residual, $4.49 \times 10^{-14}$, is below the
+The solution's largest scaled residual, $4.38 \times 10^{-14}$, is below the
 default tolerance of \manref{cge_solve}. Under the default closure the only
 fixed nominal value is the consumer price index, the numeraire; doubling it
 doubles every price and nominal value, with a largest relative deviation of
-$5.33 \times 10^{-15}$.
+$4.26 \times 10^{-15}$.
 
-\cgesubsec{Example 3: another closure}
+\cgesubsec{Example 3: another closure}\label{ex:check-closure}
 
 The homogeneity and perturbed-start checks use the current closure. With a
 fixed exchange rate, investment-driven savings and capital specific to each
@@ -144,6 +180,17 @@ index and the price of capital, \cmd{W(cap)}:
 \stlog{check_closure}
 The checks of the simulation \cmd{notariff} give the same values as before,
 because they use its solution as stored.
+
+\cgesubsec{Example 4: symmetry, other solvers and units}
+
+Back under the default closure, under which \cmd{notariff} was solved, the
+three checks of version 0.59.0:
+\stlog{check_more}
+The even part of the response to the tariff removal shrinks with the square
+of the step, an order of 2.0000; the four methods find the same solution,
+within $10^{-13}$ for Newton's method and $10^{-11}$ for Powell's; and with
+the SAM in thousands every variable changes in the same proportion, within
+$10^{-13}$.
 
 \cgesec{Stored results}
 
@@ -178,6 +225,29 @@ with $p$ the value of \cmd{perturb()}, and the value tested is
 $\max_j d_j(x, x^0)$. Both maxima are taken over the variable elements that
 exist in the model, and both solves use a tolerance of $10^{-12}$ and at most
 100 Newton iterations.
+
+For symmetry, with $p$ the simulation's parameters and $\bar x$ its fixed
+values, the model is solved at $t \in \{e, -e, e/2, -e/2\}$ with parameters
+$p^0 + t\,(p - p^0)$ and fixed values $x^0 + t\,(\bar x - x^0)$, from the
+base. With $s(t) = \bigl(x(t) + x(-t) - 2x^0\bigr)/\max(u, |x^0|)$ and
+$o(t) = \bigl(x(t) - x(-t)\bigr)/\max(u, |x^0|)$, elementwise, and $j$ the
+element with the largest $|s_j(e)|$, the order is
+$\log\bigl(s_j(e)/s_j(e/2)\bigr)/\log 2$, and the odd part is tested by
+$\max|o(e) - 2\,o(e/2)| / \max|o(e)|$. If $|s_j(e)| < 10^{-7}$ the response
+is linear and $|s_j(e)|$ is tested against $10^{-7}$ instead.
+
+For units, each element of a variable or parameter has a factor
+$f \in \{1, \lambda, 1/\lambda\}$, its value in the rescaled model over its
+value in the original (within $10^{-8}$); an element zero in both takes the
+factor its variable's or parameter's other elements share. A shocked element
+is given $f$ times its simulated value; a parameter zero at the base takes
+$\lambda$ if it is a level (government consumption and investment, transfers,
+purchases of the insurance fund, debt, the labour force, the volume of health
+services and the prices of carbon) and 1 otherwise. The value tested is the
+largest $|x_j^\lambda / x_j^{0\lambda} - x_j / x^0_j| / \max(1, |x_j/x^0_j|)$,
+and, for an element whose base is zero, its level in the better of the two
+units against $m$. The check is skipped, with a note, for a model with user
+definitions, constraints or bounds, whose values may be in levels.
 
 The scaled residuals are those of \manref{cge_solve}; the GDP identity, in
 full, is in \chapref{chap:checks}.

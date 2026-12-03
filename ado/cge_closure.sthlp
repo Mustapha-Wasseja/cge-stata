@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.6.4  26oct2026}{...}
+{* *! version 0.59.0  03dec2026}{...}
 {title:Title}
 
 {p2colset 5 20 22 2}{...}
@@ -10,7 +10,7 @@
 {title:Syntax}
 
 {p 8 12 2}
-{cmd:cge_closure} [{cmd:,} {opt ext:ernal(flexexr|fixexr)} {opt gov:ernment(flexgsav|fixgsav [direct|sales|import|vat])}
+{cmd:cge_closure} [{cmd:,} {opt ext:ernal(flexexr|fixexr)} {opt gov:ernment(flexgsav|fixgsav [direct|sales|import|vat|transfers])}
 {opt sav:inv(savings|investment)} {opt num:eraire(cpi|dpi)} {opt fac:tors(spec)}
 {opt swap(fix free [fix free ...])}]
 
@@ -41,8 +41,14 @@ must raise revenue in the base; its rates are scaled in proportion, so rates
 that are zero stay zero. With real government consumption fixed, this keeps a
 policy change revenue neutral: for example, after a tariff cut the scaling
 factor shows the rise in VAT or sales tax rates that replaces the lost
-revenue. A colon may replace the space ({cmd:fixgsav:vat}), which is how the
-closure is displayed.
+revenue. From version 0.59.0 (Reference Manual, {it:Transfers that adjust}),
+{cmd:fixgsav transfers} lets the government's transfers to households and
+enterprises adjust instead, all scaled by {cmd:TRGADJ}, which is one in the
+base: the government then balances its budget by paying more or less to
+households, as under a fiscal rule, and the change shows who gains or loses
+the revenue. The government must make such transfers in the base. A colon may
+replace the space ({cmd:fixgsav:vat}), which is how the closure is
+displayed.
 
 {phang}
 {opt savinv()}: {cmd:savings}, savings-driven investment (fixed savings rates);
@@ -117,6 +123,10 @@ such a closure is singular, and {cmd:cge_closure} names the equation.
 {pstd}Fixed government savings, with government consumption adjusting{p_end}
 
 {phang2}{cmd:. cge_closure, swap(GSAV GADJ)}{p_end}
+
+{pstd}Fixed government savings, with transfers to the household adjusting instead of government consumption: the swap is removed{p_end}
+
+{phang2}{cmd:. cge_closure, government(fixgsav transfers) swap(none)}{p_end}
 
 {pstd}A wage curve, and a minimum wage, which need a labour force from {helpb cge_calibrate}{p_end}
 

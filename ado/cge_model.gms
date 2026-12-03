@@ -399,7 +399,7 @@ variables PA(AC), PVA(AC), PINTA(AC), PX(AC), PD(AC), PE(AC), PM(AC), PQ(AC), W(
      QH(AC, AC), QG(AC), QINV(AC), QFS(AC), YF(AC), YIF(AC, AC), YI(AC), EH(AC), YG, EG, GSAV, FSAV,
      TINS(AC), MPS(AC), TINSADJ, MPSADJ, IADJ, GADJ, WFDIST(AC, AC), WALRAS, QT(AC), QER(AC), YSHI,
      SHIADJ, QSHI(AC), EFF(AC), HS, TQADJ, TMADJ, TVADJ, PWEV(AC), QHA(AC, AC), LSW(AC), LSM(AC), DW(AC),
-     RM(AC), RE(AC), RA(AC), QNA(NST, AC), PNA(NST, AC), PXAC(AC, AC), QXAC(AC, AC);
+     RM(AC), RE(AC), RA(AC), QNA(NST, AC), PNA(NST, AC), PXAC(AC, AC), QXAC(AC, AC), TRGADJ;
 
 * 16.1 Rents (from version 0.4.4): premiums on imports and exports, per unit
 * of the world price, and rents on activity output, per unit of the activity
@@ -535,7 +535,7 @@ EI2(INS, F)$(not XRP('I2', INS, F))..  YIF(INS, F) =e= (shif(INS, F) * ((1 - tsh
                                + (frowin(F) * EXR)$ROWS(INS)
                                + (tshi(F) * YF(F))$SHIS(INS) + XADV('I2', INS, F)$XADS('I2', INS, F);
 EI3(D)$(not XRP('I3', D, '0'))..  YI(D) =e= sum(F, YIF(D, F)) + sum(DP$shii(D, DP), shii(D, DP) * (1 - MPS(DP)) * (1 - TINS(DP)) * YI(DP))
-                    + trdg(D) * CPI + trdr(D) * EXR + hold(D) * rd * ddebt + RENTTO(D) + XADV('I3', D, '0')$XADS('I3', D, '0');
+                    + trdg(D) * TRGADJ * CPI + trdr(D) * EXR + hold(D) * rd * ddebt + RENTTO(D) + XADV('I3', D, '0')$XADS('I3', D, '0');
 EI4(H)$(not XRP('I4', H, '0'))..  EH(H) =e= hc(H) * (1 - MPS(H)) * (1 - TINS(H)) * YI(H) + XADV('I4', H, '0')$XADS('I4', H, '0');
 EI5(C, H)$(beta(C, H) and not XRP('I5', C, H))..
     PHC(C) * QH(C, H) =e= PHC(C) * gamma(C, H)
@@ -558,7 +558,7 @@ EI8..     YG =e= sum(D, TINS(D) * YI(D)) + sum(C, tq(C) * TQADJ * PQ(C) * QQ(C))
                  + cprice * CPI * (sum(A, ccover(A) * (sum(C$QIX(C, A), ecc(C) * QINT(C, A)) + eca(A) * QA(A)))
                        + ccoverf * sum(C, ecc(C) * (sum(H$beta(C, H), QH(C, H)) + QG(C) + QINV(C) + QSHI(C)$qshibar(C))))
                  + XADV('I8', '0', '0')$XADS('I8', '0', '0');
-EI9..     EG =e= sum(C, PHC(C) * QG(C)) + (sum(D, trdg(D)) + trgg + trshi) * CPI
+EI9..     EG =e= sum(C, PHC(C) * QG(C)) + (sum(D, trdg(D)) * TRGADJ + trgg + trshi) * CPI
                  + trrg * EXR + rd * ddebt + rf * fdebt * EXR + XADV('I9', '0', '0')$XADS('I9', '0', '0');
 EI10(D)$(not XRP('I10', D, '0')).. TINS(D) =e= tins0(D) * TINSADJ + XADV('I10', D, '0')$XADS('I10', D, '0');
 EI11(D)$(not XRP('I11', D, '0')).. MPS(D) =e= mps0(D) * MPSADJ + XADV('I11', D, '0')$XADS('I11', D, '0');
@@ -624,11 +624,11 @@ SHIADJ.l = 1;  QSHI.l(C) = qshibar(C);  EFF.l(F) = 1;  HS.l = hs0;  DW.l(F) = 1;
 TQADJ.l = 1;  TMADJ.l = 1;  TVADJ.l = 1;  LSW.l(F) = 0;  LSM.l(F) = lsm0(F);
 RM.l(C) = 0;  RE.l(C) = 0;  RA.l(A) = 0;
 QNA.l(NST, A) = VNA0(NST, A);  PNA.l(NST, A) = 1$NNA(NST, A);
-PXAC.l(A, C) = 1$XAC(A, C);  QXAC.l(A, C) = SAM(A, C)$XAC(A, C);
+PXAC.l(A, C) = 1$XAC(A, C);  QXAC.l(A, C) = SAM(A, C)$XAC(A, C);  TRGADJ.l = 1;
 
 * Closure (Section 6): 1 = the default of each block
 scalars clext "1 flexible exchange rate, 2 fixed",
-        clgov "1 flexible government savings; fixed, with 2 direct, 3 sales, 4 import or 5 VAT rates adjusting",
+        clgov "1 flexible government savings; fixed, with 2 direct, 3 sales, 4 import or 5 VAT rates, or 6 transfers adjusting",
         clsi "1 savings-driven, 2 investment-driven", clnum "1 CPI numeraire, 2 DPI";
 parameter fclo(AC) "factor closure: 1 mobile, 2 activity-specific, 3 unemployed, 4 wage curve, 5 minimum wage";
 clext = 1;  clgov = 1;  clsi = 1;  clnum = 1;  fclo(F) = 1;

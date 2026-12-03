@@ -21,6 +21,35 @@ Under these closures a shock to the instrument's own rates, such as removing
 tariffs while tariffs adjust, is not meaningful: the scaling factor offsets
 it.
 
+\section{Transfers that adjust}\label{sec:transfers}
+
+From version 0.59.0 the government can keep its savings by changing what it
+pays to households and enterprises instead of a tax rate. The scaling factor
+$\V{TRGADJ}$ multiplies every transfer $\V{trnsfr}_{d,gov}$ (\cmd{trdg}) in
+the income of the institutions and in government spending:
+\begin{equation*}
+\V{YI}_d = \cdots + \V{trnsfr}_{d,gov}\,\V{TRGADJ}\,\V{CPI} + \cdots, \qquad
+\V{EG} = \sum_c \V{PH}_c \V{QG}_c
++ \V{TRGADJ} \sum_d \V{trnsfr}_{d,gov}\,\V{CPI} + \cdots
+\end{equation*}
+(\eqref{eq:I3} and \eqref{eq:I9}). $\V{TRGADJ}$ is one in the base and fixed
+under every closure but \cmd{government(fixgsav transfers)}, which fixes
+government savings and frees it. Each institution's transfer changes in
+proportion to its base value, so the closure suits a fiscal rule that passes
+revenue gains or losses on to households, such as a cash transfer programme
+paid from tariff revenue or cut when revenue falls. The government must make
+such transfers in the base.
+
+Transfers stay fixed in real terms, indexed to the consumer price index, so
+the model remains homogeneous of degree zero in nominal values under this
+closure; $\V{TRGADJ}$ is a real variable. It can fall below zero, a lump-sum
+levy, if the revenue to be found exceeds the base transfers. The household
+groups of \manref{cge_microsim} receive their income from the government
+scaled by $\V{TRGADJ}$. Compared with a tax that adjusts, the closure moves
+the revenue directly to or from household incomes, without changing relative
+prices; the difference between the two shows the price effects of the tax
+that would otherwise replace the revenue.
+
 \section{Value added tax with input credits}\label{sec:vat}
 
 VAT is charged on sales of each commodity at the rate $\V{tv}_c$, on the price

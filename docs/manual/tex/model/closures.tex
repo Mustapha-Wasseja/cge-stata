@@ -22,7 +22,8 @@ Government & \cmd{flexgsav}: flexible government savings & $\V{TINSADJ}$, $\V{TQ
  & \cmd{fixgsav} or \cmd{fixgsav direct}: direct tax rates adjust & $\V{GSAV}$, $\V{TQADJ}$, $\V{TMADJ}$, $\V{TVADJ}$, $\V{GADJ}$ & $\V{TINSADJ}$\\
  & \cmd{fixgsav sales}: sales tax rates adjust & $\V{GSAV}$, $\V{TINSADJ}$, $\V{TMADJ}$, $\V{TVADJ}$, $\V{GADJ}$ & $\V{TQADJ}$\\
  & \cmd{fixgsav import}: import tariffs adjust & $\V{GSAV}$, $\V{TINSADJ}$, $\V{TQADJ}$, $\V{TVADJ}$, $\V{GADJ}$ & $\V{TMADJ}$\\
- & \cmd{fixgsav vat}: VAT rates adjust & $\V{GSAV}$, $\V{TINSADJ}$, $\V{TQADJ}$, $\V{TMADJ}$, $\V{GADJ}$ & $\V{TVADJ}$\\[3pt]
+ & \cmd{fixgsav vat}: VAT rates adjust & $\V{GSAV}$, $\V{TINSADJ}$, $\V{TQADJ}$, $\V{TMADJ}$, $\V{GADJ}$ & $\V{TVADJ}$\\
+ & \cmd{fixgsav transfers}: transfers adjust & $\V{GSAV}$, $\V{TINSADJ}$, $\V{TQADJ}$, $\V{TMADJ}$, $\V{TVADJ}$, $\V{GADJ}$ & $\V{TRGADJ}$\\[3pt]
 Savings--investment & \cmd{savings}: savings-driven & $\V{MPSADJ}$ & $\V{IADJ}$\\
  & \cmd{investment}: investment-driven & $\V{IADJ}$ & $\V{MPSADJ}$\\[3pt]
 Factor $f$ & \cmd{mobile}: fully employed and mobile & $\V{QFS}_f$, $\V{WFDIST}_{fa}$ & $\V{W}_f$, $\V{QF}_{fa}$\\
@@ -34,9 +35,10 @@ Numeraire & \cmd{cpi} & $\V{CPI}$ & $\V{DPI}$\\
  & \cmd{dpi}: producer prices of domestic sales & $\V{DPI}$ & $\V{CPI}$\\
 \end{cgetable}
 
-The tax scaling factors $\V{TQADJ}$, $\V{TMADJ}$ and $\V{TVADJ}$ are fixed at
-one, except the one that the government closure frees
-(\secref{sec:replacement}). The rents $\V{RM}_c$, $\V{RE}_c$ and $\V{RA}_a$ are
+The tax scaling factors $\V{TQADJ}$, $\V{TMADJ}$ and $\V{TVADJ}$, and the
+scaling factor of transfers, $\V{TRGADJ}$, are fixed at one, except the one
+that the government closure frees (\secref{sec:replacement} and
+\secref{sec:transfers}). The rents $\V{RM}_c$, $\V{RE}_c$ and $\V{RA}_a$ are
 fixed at zero under every closure; a constraint frees one of them, or another
 variable, and adds an equation, so the system stays square
 (chapter~\ref{chap:constraints}). Variables that do not exist for an element,

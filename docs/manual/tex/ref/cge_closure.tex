@@ -25,6 +25,10 @@ Fixed government savings, with sales tax rates adjusting
 \begin{stcode}
 cge_closure, government(fixgsav sales)
 \end{stcode}
+Fixed government savings, with transfers to households adjusting
+\begin{stcode}
+cge_closure, government(fixgsav transfers)
+\end{stcode}
 Fix government savings and let real government consumption adjust
 \begin{stcode}
 cge_closure, swap(GSAV GADJ)
@@ -43,7 +47,7 @@ cge_closure, swap(none)
 \begin{opttable}
 \optgroup{Main}
 \opt{ext}{ernal}\cmd{(flexexr|fixexr)} & external account; default \cmd{flexexr}\\
-\optarg{gov}{ernment}{spec} & government: \cmd{flexgsav}, the default, or \cmd{fixgsav} with the adjusting tax\\
+\optarg{gov}{ernment}{spec} & government: \cmd{flexgsav}, the default, or \cmd{fixgsav} with the adjusting tax or transfers\\
 \opt{sav}{inv}\cmd{(savings|investment)} & savings--investment balance; default \cmd{savings}\\
 \opt{num}{eraire}\cmd{(cpi|dpi)} & numeraire; default \cmd{cpi}\\
 \optarg{fac}{tors}{spec} & closure of each factor, as \argu{factor}\cmd{:}\argu{type}; default \cmd{mobile}\\
@@ -74,7 +78,10 @@ zero in the base stay zero. A colon may replace the space, as in
 \cmd{fixgsav:vat}, which is how the closure is displayed. With real government
 consumption fixed, \cmd{fixgsav} keeps a policy change revenue neutral: the
 scaling factor shows the rise in the rates of the adjusting tax that replaces
-the revenue lost.
+the revenue lost. From version 0.59.0, \cmd{fixgsav transfers} keeps
+government savings by scaling the government's transfers to households and
+enterprises by $\V{TRGADJ}$ instead (\secref{sec:transfers});
+the government must make such transfers in the base.
 
 \item[\opt{sav}{inv}\cmd{(savings|investment)}] sets the
 savings--investment closure. \cmd{savings} fixes the savings rates, scaled by
@@ -158,6 +165,13 @@ rates, \cmd{TQADJ}, rises by about 29 per cent:
 Under such a closure a shock to the rates of the adjusting tax itself, such as
 removing tariffs while tariffs adjust, is not meaningful: the scaling factor
 offsets it.
+
+With transfers adjusting instead, the government pays the household less to
+make up the lost tariff revenue; tax rates are unchanged:
+\stlog{clos_transfers}
+Transfers fall to 41 per cent of their base value, and household consumption
+spending falls with them, where a higher sales tax would have raised prices
+instead.
 
 \cgesubsec{Example 4: swaps}
 

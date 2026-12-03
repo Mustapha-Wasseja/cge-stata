@@ -49,8 +49,6 @@ GAMS gives after a solve. It finds the equations that a shock moves from the
 base before the model is solved, and, after a solve that fails, where the
 system is furthest from a solution.
 
-\section{Agreement between implementations}
-
 \section{Checks of a simulation}\label{sec:check-sim}
 
 From version 0.56.0, \manref{cge_check} also checks a stored simulation, with
@@ -74,6 +72,40 @@ its solution.
 \end{itemize}
 Deviations are relative to each value, with a floor of one, as in the other
 checks.
+
+\section{Symmetry, units and other solvers}\label{sec:check-more}
+
+From version 0.59.0, three further checks of a stored simulation:
+\begin{itemize}
+\item \textbf{Symmetry.} The simulation's shocks, parameters and fixed values
+alike, are scaled by $t = e$, $-e$, $e/2$ and $-e/2$. Where the solution
+$x(t)$ is a smooth function of $t$,
+\begin{equation*}
+x(t) + x(-t) - 2x^0 = x''\,t^2 + O(t^4), \qquad
+x(t) - x(-t) = 2x'\,t + O(t^3).
+\end{equation*}
+The order of the even part, $\log_2$ of the ratio of its values at $e$ and
+$e/2$ for its largest element, must be 2 (within 0.1), and the odd part at
+$e$ must be twice that at $e/2$ up to a share of $10e^2$, since
+$x(e) - x(-e) - 2\bigl(x(e/2) - x(-e/2)\bigr) = x'''e^3/4$. A response
+linear in $t$ has no even part to measure, and passes. A kink, a regime that
+changes or a jump to another solution near the base fails the check, as an
+error in an equation that is smooth only by accident.
+\item \textbf{Other solvers.} The simulation is solved again from the base by
+Newton's method with the dense LU on the reduced system, with the sparse LU
+on the full system and with a Jacobian from central differences, each without
+fallbacks, and by Powell's hybrid method \citep{powell1970} alone. Each
+solution must agree with the stored one: a solution that depends on the
+method is not well determined.
+\item \textbf{Units.} The model is calibrated again with every value of the
+SAM multiplied by a factor $\lambda$, such as 1000 for a SAM in thousands
+instead of millions, and with public debt multiplied alike. Every base value
+must be in the same units or $\lambda$ times larger, and the simulation's
+shocks, applied as the same changes in the units of each parameter and fixed
+variable, must give the same proportional change in every variable. A
+constant in levels hidden in an equation, a tolerance or the calibration
+fails it.
+\end{itemize}
 
 The model is implemented three times: in Stata and Mata, in a Python
 reference implementation, and in GAMS. The Python model writes the expected
