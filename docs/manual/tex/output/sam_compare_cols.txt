@@ -1,0 +1,34 @@
+. cge_sam using bench.csv, compare basis(columns) top(0) saving(cells.dta, replace)
+
+Comparison of the SAM in memory with the benchmark SAM bench.csv
+Cells as shares of their column totals
+Accounts in both: 50; only in the SAM in memory: 0; only in the benchmark: 0
+SAM total: 12668.3706 (in memory) and 12649.4375 (benchmark)
+Cells of the accounts in both, not zero in either: 411
+  not zero in both 411; only in the SAM in memory 0; only in the benchmark 0; of opposite signs 0
+
+Distance between the two SAMs
+  Mean absolute difference                             0.0029
+  Root mean squared difference                         0.0049
+  Largest absolute difference                          0.0252
+  Weighted absolute percentage error (%)               2.4049
+  Standardised weighted absolute difference            0.0106
+  Theil's U                                            0.0210
+  Correlation of the cells                             0.9997
+  Psi (0 equal, 1.3863 no cell in common)              0.0003
+  Median absolute change of cells in both (%)          3.1283
+
+
+. use cells, clear
+
+. list row column sam benchmark pct status in 1/5, noobs sep(0)
+
+  +--------------------------------------------------------------+
+  |   row   column         sam   benchmark          pct   status |
+  |--------------------------------------------------------------|
+  | com01    act01   .04272462   .04338216    -1.515684     both |
+  | com03    act01   .03048875   .03163637   -3.6275447     both |
+  | com05    act01   .10506211   .09719731     8.091579     both |
+  | com06    act01   .00770932   .00746149    3.3214377     both |
+  | com09    act01   .06955705   .07057947   -1.4486085     both |
+  +--------------------------------------------------------------+

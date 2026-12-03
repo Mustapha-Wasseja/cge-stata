@@ -1,4 +1,4 @@
-*! cge_sam.ado  v0.51.0  2026-11-18
+*! cge_sam.ado  v0.58.0  2026-12-03
 *! cge-stata: read a social accounting matrix (SAM)
 *! Reads a SAM from the data in memory or from a file, wide or long, and
 *! checks its structure (docs/sam_tools.md, Section 1)
@@ -8,9 +8,70 @@
 
 program define cge_sam, rclass
     version 13.0
-    syntax [using/] [, LABels(name) SHEET(string) CLEAR LONG(namelist min=3 max=3) DIRECT SYMbol(name) NORUN GAMS(string)]
+    syntax [using/] [, LABels(name) SHEET(string) CLEAR LONG(namelist min=3 max=3) DIRECT SYMbol(name) NORUN GAMS(string) ///
+        COMPare BASis(string) TOP(integer 10) SAVing(string asis)]
 
     _cge_load
+
+    * The SAM in memory against a benchmark SAM read from a file (from
+    * version 0.58.0); the model and the data in memory are kept
+    if "`compare'" != "" {
+        if `"`using'"' == "" {
+            display as error "compare needs the benchmark SAM, named with using"
+            exit 100
+        }
+        if "`basis'" == "" local basis levels
+        local basis = strlower("`basis'")
+        if !inlist("`basis'", "levels", "shares", "columns") {
+            display as error "basis() is levels, shares or columns"
+            exit 198
+        }
+        if `top' < 0 {
+            display as error "top() must be zero or more"
+            exit 198
+        }
+        local savefile
+        local savereplace
+        if `"`saving'"' != "" {
+            gettoken savefile rest : saving, parse(",")
+            local rest : subinstr local rest "," ""
+            local rest = strtrim(`"`rest'"')
+            if !inlist(`"`rest'"', "", "replace") {
+                display as error "saving() takes a file name and the option replace"
+                exit 198
+            }
+            local savereplace `rest'
+            local savefile = strtrim(`"`savefile'"')
+        }
+        local ropts
+        if "`labels'" != "" local ropts `ropts' labels(`labels')
+        if `"`sheet'"' != "" local ropts `ropts' sheet(`"`sheet'"')
+        if "`long'" != "" local ropts `ropts' long(`long')
+        if "`direct'" != "" local ropts `ropts' direct
+        if "`symbol'" != "" local ropts `ropts' symbol(`symbol')
+        if "`norun'" != "" local ropts `ropts' norun
+        if `"`gams'"' != "" local ropts `ropts' gams(`"`gams'"')
+        mata: _cge_cmp_keep()
+        preserve
+        capture noisily {
+            quietly cge_sam using `"`using'"', clear `ropts'
+            mata: _cge_cmp_run("`basis'", `top', `"`savefile'"' != "", st_local("using"))
+            if `"`savefile'"' != "" {
+                quietly save `"`savefile'"', `savereplace'
+            }
+        }
+        local rc = _rc
+        mata: _cge_cmp_restore()
+        restore
+        if `rc' exit `rc'
+        return add
+        if `"`savefile'"' != "" return local saving `"`savefile'"'
+        exit
+    }
+    if `"`saving'"' != "" | "`basis'" != "" {
+        display as error "basis() and saving() go with compare"
+        exit 198
+    }
     local fname
     if `"`using'"' != "" {
         * A SAM shipped with the package (from version 0.51.0), such as IFPRI's
@@ -26,6 +87,20 @@ program define cge_sam, rclass
         }
         local fname `"`using'"'
         mata: st_local("ext", strlower(pathsuffix(st_local("using"))))
+        * a parameter of a GAMS file, as a list of data, a table or
+        * assignments, read without GAMS (from version 0.58.0)
+        if inlist("`ext'", ".inc", ".gms") {
+            if "`long'" != "" | "`direct'" != "" | "`norun'" != "" | `"`gams'"' != "" {
+                display as error "a GAMS file is read without long(), direct, norun or gams()"
+                exit 198
+            }
+            if "`symbol'" == "" local symbol SAM
+            mata: _cge_sam_gms(st_local("using"), st_local("symbol"))
+            return add
+            return local source "gams"
+            return local filename `"`fname'"'
+            exit
+        }
         if "`direct'" != "" & "`ext'" != ".csv" {
             display as error "direct reads .csv files only"
             exit 198
@@ -83,7 +158,7 @@ program define cge_sam, rclass
             local long `r(indexes)' value
         }
         else {
-            display as error "cge_sam reads .csv, .dta, .xls, .xlsx and .gdx files"
+            display as error "cge_sam reads .csv, .dta, .xls, .xlsx, .gdx, .inc and .gms files"
             exit 198
         }
         if "`ext'" != ".gdx" & ("`symbol'" != "" | "`norun'" != "" | `"`gams'"' != "") {

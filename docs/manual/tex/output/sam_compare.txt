@@ -1,0 +1,47 @@
+. cge_synthetic, clear sectors(20) seed(3) noise(0.05)
+
+Synthetic SAM generated: 20 sectors, 1 household group, seed 3, noise .05
+Accounts: 50; total 12673.67
+Largest row-column imbalance:  3.90e+01
+
+. cge_sam, labels(account)
+SAM read: 50 accounts, total 12673.6705
+Largest row-column imbalance:  3.90e+01
+
+. quietly cge_balance, method(ce)
+
+. cge_sam using bench.csv, compare top(5)
+
+Comparison of the SAM in memory with the benchmark SAM bench.csv
+Cells in levels
+Accounts in both: 50; only in the SAM in memory: 0; only in the benchmark: 0
+SAM total: 12668.3706 (in memory) and 12649.4375 (benchmark)
+Cells of the accounts in both, not zero in either: 411
+  not zero in both 411; only in the SAM in memory 0; only in the benchmark 0; of opposite signs 0
+
+Distance between the two SAMs
+  Mean absolute difference                             0.9097
+  Root mean squared difference                         1.8399
+  Largest absolute difference                          11.7117
+  Weighted absolute percentage error (%)               2.9556
+  Standardised weighted absolute difference            0.0173
+  Theil's U                                            0.0256
+  Correlation of the cells                             0.9996
+  Psi (0 equal, 1.3863 no cell in common)              0.0004
+  Median absolute change of cells in both (%)          3.5715
+
+Largest differences of cells
+  row              column                in memory      benchmark     difference   change %
+  com07            hhd                    154.1897       165.9013       -11.7117      -7.06
+  sav              hhd                    252.0741       241.4007        10.6733       4.42
+  com15            hhd                    122.4399       132.8679       -10.4280      -7.85
+  hhd              lab_hi                 542.5397       551.6767        -9.1369      -1.66
+  com08            hhd                    102.5123        94.1236         8.3887       8.91
+
+Accounts whose totals changed most (levels)
+  account           row in memory  row benchmark      row %   column %
+  com18                  155.5549       148.4639       4.78       4.78
+  com08                  192.2876       184.3250       4.32       4.32
+  act08                  185.1224       177.6256       4.22       4.22
+  act14                  111.7674       107.3834       4.08       4.08
+  tax_imp                 69.2406        66.5448       4.05       4.05

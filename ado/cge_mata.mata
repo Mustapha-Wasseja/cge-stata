@@ -313,7 +313,7 @@ struct cge_jpat {
 // Package version; it must equal the version in cge.ado
 string scalar _cge_version()
 {
-    return("0.57.0")
+    return("0.58.0")
 }
 
 // =====================================================================
@@ -1041,6 +1041,1340 @@ void _cge_sam_csv(string scalar fn, | string scalar lab)
     _cge_sam_start(_cge_names(rlab), S, nmiss, "SAM read")
 }
 
+// ---------------------------------------------------------------------
+// GAMS data files (docs/sam_tools.md, Section 1, form 4, from version 0.58.0): a parameter
+// with two indexes in a GAMS file, given as a list of data, a table or
+// assignments of numbers, read without GAMS
+// ---------------------------------------------------------------------
+
+// The lines of a GAMS file without comments: lines starting with * and the
+// lines from $ontext to $offtext are blank, other dollar control lines are
+// blank except $include, whose file is read in their place; tabs are
+// expanded to stops every 8 columns
+string colvector _cge_gms_lines(string scalar fn, real scalar depth)
+{
+    string colvector raw, out, inc
+    string rowvector tok
+    string scalar l, w, s, f2, dir, file
+    real scalar k, intext, p, total, at
+    real colvector incpos
+    pointer(string colvector) colvector incl
+
+    if (depth > 20) _cge_fail("$include files are nested more than 20 deep (" + fn + ")", 459)
+    raw = _cge_split(_cge_readfile(fn), char(10), "")'
+    out = J(rows(raw), 1, "")
+    incpos = J(0, 1, .)
+    incl = J(0, 1, NULL)
+    intext = 0
+    for (k = 1; k <= rows(raw); k++) {
+        l = raw[k]
+        if (substr(l, 1, 1) == "$") {
+            s = strtrim(substr(l, 2, .))
+            tok = tokens(s)
+            w = ""
+            if (cols(tok)) w = strlower(tok[1])
+            if (intext) {
+                if (w == "offtext") intext = 0
+                continue
+            }
+            if (w == "ontext") intext = 1
+            else if (w == "include") {
+                f2 = _cge_gms_unq(strtrim(substr(s, 8, .)))
+                // a relative name, first in the folder of the including file
+                pathsplit(fn, dir, file)
+                if (dir != "" & !pathisabs(f2)) {
+                    if (fileexists(pathjoin(dir, f2))) f2 = pathjoin(dir, f2)
+                }
+                if (!fileexists(f2)) _cge_fail("$include file " + f2 + " (line " + strofreal(k) + " of " + fn + ") not found", 601)
+                incpos = incpos \ k
+                inc = _cge_gms_lines(f2, depth + 1)
+                incl = incl \ &(inc[.])
+            }
+            continue
+        }
+        if (intext | substr(l, 1, 1) == "*") continue
+        while ((p = strpos(l, char(9)))) l = substr(l, 1, p - 1) + (8 - mod(p - 1, 8)) * " " + substr(l, p + 1, .)
+        out[k] = l
+    }
+    if (!rows(incpos)) return(out)
+    // the lines of included files in place of their $include lines
+    total = rows(out) - rows(incpos)
+    for (k = 1; k <= rows(incl); k++) total = total + rows(*incl[k])
+    raw = J(total, 1, "")
+    at = 0
+    p = 1
+    for (k = 1; k <= rows(out); k++) {
+        if (p <= rows(incpos)) {
+            if (incpos[p] == k) {
+                if (rows(*incl[p])) raw[|at + 1 \ at + rows(*incl[p])|] = *incl[p]
+                at = at + rows(*incl[p])
+                p++
+                continue
+            }
+        }
+        at++
+        raw[at] = out[k]
+    }
+    return(raw)
+}
+
+// A label or file name without its quotes
+string scalar _cge_gms_unq(string scalar s)
+{
+    string scalar q
+    s = strtrim(s)
+    q = substr(s, 1, 1)
+    if ((q == "'" | q == `"""') & strlen(s) >= 2 & substr(s, -1, 1) == q) return(substr(s, 2, strlen(s) - 2))
+    return(s)
+}
+
+// 1 for a character of a GAMS name (a letter or the underscore, or a digit
+// after the first character)
+real scalar _cge_gms_isid(real scalar c, real scalar first)
+{
+    if ((c >= 65 & c <= 90) | (c >= 97 & c <= 122) | c == 95) return(1)
+    if (!first & c >= 48 & c <= 57) return(1)
+    return(0)
+}
+
+// The line of position p, for messages
+string scalar _cge_gms_line(real rowvector b, real scalar p)
+{
+    if (p < 1) return("1")
+    return(strofreal(sum(b[|1 \ min((p, cols(b)))|] :== 10) + 1))
+}
+
+// From the quote at position p, the position after the closing quote; a
+// quote not closed on its line ends at the end of the line
+real scalar _cge_gms_endq(real rowvector b, real scalar p)
+{
+    real scalar q, n
+    n = cols(b)
+    q = p + 1
+    while (q <= n) {
+        if (b[q] == b[p]) return(q + 1)
+        if (b[q] == 10) return(q)
+        q++
+    }
+    return(n + 1)
+}
+
+// The name at position p, which moves past it
+string scalar _cge_gms_id(real rowvector b, string scalar T, real scalar p)
+{
+    real scalar s, n
+    n = cols(b)
+    s = p
+    while (p <= n) {
+        if (!_cge_gms_isid(b[p], p == s)) break
+        p++
+    }
+    return(substr(T, s, p - s))
+}
+
+// The position after the next semicolon outside quotes (p0 is not changed:
+// Mata passes arguments by address)
+real scalar _cge_gms_endstmt(real rowvector b, real scalar p0)
+{
+    real scalar n, p
+    n = cols(b)
+    p = p0
+    while (p <= n) {
+        if (b[p] == 39 | b[p] == 34) p = _cge_gms_endq(b, p)
+        else if (b[p] == 59) return(p + 1)
+        else p++
+    }
+    return(n + 1)
+}
+
+// The declarations of a statement Set, Parameter or Scalar, from after its
+// word to its semicolon: name, domain and the text of the list of data of
+// each, in rows
+string matrix _cge_gms_decl(real rowvector b, string scalar T, real scalar p)
+{
+    string matrix D
+    string scalar name, dom, data
+    real scalar n, q, s
+
+    n = cols(b)
+    D = J(0, 3, "")
+    while (1) {
+        while (p <= n) {
+            if (b[p] == 32 | b[p] == 10 | b[p] == 44) p++
+            else break
+        }
+        if (p > n) break
+        if (b[p] == 59) {
+            p++
+            break
+        }
+        if (!_cge_gms_isid(b[p], 1)) _cge_fail("GAMS file, line " + _cge_gms_line(b, p) + ": a declaration was expected", 459)
+        name = _cge_gms_id(b, T, p)
+        dom = ""
+        while (p <= n) {
+            if (b[p] != 32) break
+            p++
+        }
+        if (p <= n) {
+            if (b[p] == 40) {
+                q = p
+                while (q <= n) {
+                    if (b[q] == 41) break
+                    q++
+                }
+                if (q > n) _cge_fail("GAMS file, line " + _cge_gms_line(b, p) + ": the indexes of " + name + " are not closed", 459)
+                dom = substr(T, p + 1, q - p - 1)
+                p = q + 1
+            }
+        }
+        // the text of the declaration, to a slash, a comma, a semicolon or
+        // the end of its line; a list of data may start on the next line
+        while (p <= n) {
+            if (b[p] == 39 | b[p] == 34) p = _cge_gms_endq(b, p)
+            else if (b[p] == 47 | b[p] == 44 | b[p] == 59 | b[p] == 10) break
+            else p++
+        }
+        if (p <= n) {
+            if (b[p] == 10) {
+                q = p
+                while (q <= n) {
+                    if (b[q] != 32 & b[q] != 10) break
+                    q++
+                }
+                if (q <= n) {
+                    if (b[q] == 47) p = q
+                }
+            }
+        }
+        data = ""
+        if (p <= n) {
+            if (b[p] == 47) {
+                s = p + 1
+                q = s
+                while (q <= n) {
+                    if (b[q] == 47) break
+                    if (b[q] == 39 | b[q] == 34) q = _cge_gms_endq(b, q)
+                    else q++
+                }
+                if (q > n) _cge_fail("GAMS file, line " + _cge_gms_line(b, p) + ": the list of data of " + name + " is not closed with /", 459)
+                data = substr(T, s, q - s)
+                p = q + 1
+            }
+        }
+        D = D \ (name, dom, data)
+    }
+    return(D)
+}
+
+// The entries of a list of data, separated by commas or ends of lines
+// outside quotes and parentheses
+string colvector _cge_gms_entries(string scalar D)
+{
+    real rowvector b
+    real colvector cut
+    string colvector E
+    real scalar n, k, depth, s
+
+    b = ascii(D)
+    n = cols(b)
+    if (!n) return(J(0, 1, ""))
+    cut = J(0, 1, .)
+    depth = 0
+    k = 1
+    while (k <= n) {
+        if (b[k] == 39 | b[k] == 34) {
+            k = _cge_gms_endq(b, k)
+            continue
+        }
+        if (b[k] == 40) depth++
+        else if (b[k] == 41) depth--
+        else if (depth <= 0 & (b[k] == 44 | b[k] == 10)) cut = cut \ k
+        k++
+    }
+    cut = cut \ (n + 1)
+    E = J(rows(cut), 1, "")
+    s = 1
+    for (k = 1; k <= rows(cut); k++) {
+        E[k] = strtrim(substr(D, s, cut[k] - s))
+        s = cut[k] + 1
+    }
+    return(select(E, E :!= ""))
+}
+
+// The labels of one index of an entry: a label, a range a1*a9 or a list in
+// parentheses of them
+string rowvector _cge_gms_labels(string scalar s, string scalar where)
+{
+    string rowvector parts, out
+    real rowvector b
+    real scalar k, n, q, st
+    s = strtrim(s)
+    if (substr(s, 1, 1) == "(" & substr(s, -1, 1) == ")") {
+        s = substr(s, 2, strlen(s) - 2)
+        b = ascii(s)
+        n = cols(b)
+        parts = J(1, 0, "")
+        st = 1
+        q = 1
+        while (q <= n) {
+            if (b[q] == 39 | b[q] == 34) q = _cge_gms_endq(b, q)
+            else if (b[q] == 44) {
+                parts = parts, substr(s, st, q - st)
+                st = q + 1
+                q++
+            }
+            else q++
+        }
+        parts = parts, substr(s, st, .)
+        out = J(1, 0, "")
+        for (k = 1; k <= cols(parts); k++) {
+            if (strtrim(parts[k]) != "") out = out, _cge_gms_range(parts[k], where)
+        }
+        return(out)
+    }
+    return(_cge_gms_range(s, where))
+}
+
+// A label, or the labels of a range such as a1*a12 or r01*r10
+string rowvector _cge_gms_range(string scalar s, string scalar where)
+{
+    string scalar lo, hi, pre, d1, d2, q
+    real scalar p, k, w, a, z
+    string rowvector out
+    s = strtrim(s)
+    q = substr(s, 1, 1)
+    if (q == "'" | q == `"""') return(_cge_gms_unq(s))
+    p = strpos(s, "*")
+    if (!p) return(s)
+    lo = strtrim(substr(s, 1, p - 1))
+    hi = strtrim(substr(s, p + 1, .))
+    // the digits that end each bound, after a common prefix
+    k = strlen(lo)
+    while (k >= 1) {
+        if (!regexm(substr(lo, k, 1), "[0-9]")) break
+        k--
+    }
+    pre = substr(lo, 1, k)
+    d1 = substr(lo, k + 1, .)
+    d2 = substr(hi, strlen(pre) + 1, .)
+    if (d1 == "" | substr(hi, 1, strlen(pre)) != pre | !regexm(d2, "^[0-9]+$")) {
+        _cge_fail(where + ": " + s + " is not a range of labels such as a1*a9", 459)
+    }
+    a = strtoreal(d1)
+    z = strtoreal(d2)
+    if (z < a) _cge_fail(where + ": the range " + s + " runs backwards", 459)
+    w = (substr(d1, 1, 1) == "0" & strlen(d1) > 1 ? strlen(d1) : 0)
+    out = J(1, z - a + 1, "")
+    for (k = a; k <= z; k++) {
+        if (w) out[k - a + 1] = pre + substr("000000000000" + strofreal(k), -w, .)
+        else out[k - a + 1] = pre + strofreal(k)
+    }
+    return(out)
+}
+
+// A number of a GAMS file; eps is zero
+real scalar _cge_gms_num(string scalar s, string scalar where)
+{
+    real scalar v
+    if (strlower(strtrim(s)) == "eps") return(0)
+    v = strtoreal(strtrim(s))
+    if (v >= .) _cge_fail(where + ": " + s + " is not a number", 459)
+    return(v)
+}
+
+// The parts of a key a.b.c: labels or lists separated by dots outside quotes
+// and parentheses
+string rowvector _cge_gms_keyparts(string scalar key)
+{
+    real rowvector b
+    string rowvector out
+    real scalar n, q, st, depth
+    b = ascii(key)
+    n = cols(b)
+    out = J(1, 0, "")
+    st = 1
+    depth = 0
+    q = 1
+    while (q <= n) {
+        if (b[q] == 39 | b[q] == 34) {
+            q = _cge_gms_endq(b, q)
+            continue
+        }
+        if (b[q] == 40) depth++
+        else if (b[q] == 41) depth--
+        else if (b[q] == 46 & depth <= 0) {
+            out = out, substr(key, st, q - st)
+            st = q + 1
+        }
+        q++
+    }
+    return((out, substr(key, st, .)))
+}
+
+// The cells of a list of data with two indexes: label pairs and values
+void _cge_gms_list(string scalar D, string scalar name, string matrix keys, real colvector vals)
+{
+    string colvector E
+    string rowvector kp, r, c
+    string scalar e, key, where
+    real scalar k, q, v, i, j, m, at
+    real rowvector b
+    pointer(string matrix) colvector PK
+    pointer(real colvector) colvector PV
+    string matrix kk
+    real colvector vv
+
+    E = _cge_gms_entries(D)
+    PK = J(rows(E), 1, NULL)
+    PV = J(rows(E), 1, NULL)
+    m = 0
+    for (k = 1; k <= rows(E); k++) {
+        e = E[k]
+        where = "the data of " + name
+        // the value: the last word of the entry
+        b = ascii(e)
+        q = cols(b)
+        while (q >= 1) {
+            if (b[q] == 32) break
+            q--
+        }
+        if (q < 1) _cge_fail(where + ": the entry " + e + " has no value", 459)
+        v = _cge_gms_num(substr(e, q + 1, .), where + ", entry " + e)
+        key = strtrim(substr(e, 1, q - 1))
+        kp = _cge_gms_keyparts(key)
+        if (cols(kp) != 2) _cge_fail(name + " has " + strofreal(cols(kp)) + " index(es) in the entry " + e + "; a SAM has two", 459)
+        r = _cge_gms_labels(kp[1], where)
+        c = _cge_gms_labels(kp[2], where)
+        kk = J(cols(r) * cols(c), 2, "")
+        at = 0
+        for (i = 1; i <= cols(r); i++) {
+            for (j = 1; j <= cols(c); j++) {
+                at++
+                kk[at, .] = (r[i], c[j])
+            }
+        }
+        PK[k] = &(kk[., .])
+        PV[k] = &(J(at, 1, v))
+        m = m + at
+    }
+    kk = J(m, 2, "")
+    vv = J(m, 1, .)
+    at = 0
+    for (k = 1; k <= rows(E); k++) {
+        q = rows(*PK[k])
+        if (q) {
+            kk[|at + 1, 1 \ at + q, 2|] = *PK[k]
+            vv[|at + 1 \ at + q|] = *PV[k]
+        }
+        at = at + q
+    }
+    keys = keys \ kk
+    vals = vals \ vv
+}
+
+// The elements of a set with one index, in order; empty for a set with more
+void _cge_gms_setelems(string scalar D, string scalar name, string colvector el, real scalar multi)
+{
+    string colvector E
+    string rowvector lab
+    string scalar e, first
+    real rowvector b
+    real scalar k, q, n
+    E = _cge_gms_entries(D)
+    el = J(0, 1, "")
+    multi = 0
+    for (k = 1; k <= rows(E); k++) {
+        e = E[k]
+        b = ascii(e)
+        n = cols(b)
+        // the element: a quoted label, a list in parentheses or the first word
+        if (b[1] == 39 | b[1] == 34) q = _cge_gms_endq(b, 1)
+        else if (b[1] == 40) {
+            q = 1
+            while (q <= n) {
+                if (b[q] == 41) break
+                q++
+            }
+            q++
+        }
+        else {
+            q = 1
+            while (q <= n) {
+                if (b[q] == 32) break
+                q++
+            }
+        }
+        first = substr(e, 1, q - 1)
+        if (cols(_cge_gms_keyparts(first)) > 1) {
+            multi = 1
+            el = J(0, 1, "")
+            return
+        }
+        lab = _cge_gms_labels(first, "set " + name)
+        el = el \ lab'
+    }
+}
+
+// Tokens of a line of a table with their first and last columns
+void _cge_gms_ltok(string scalar l, string rowvector tt, real rowvector ts, real rowvector te)
+{
+    real rowvector b
+    real scalar n, q, s
+    b = ascii(l)
+    n = cols(b)
+    tt = J(1, 0, "")
+    ts = J(1, 0, .)
+    te = J(1, 0, .)
+    q = 1
+    while (q <= n) {
+        if (b[q] == 32) {
+            q++
+            continue
+        }
+        s = q
+        if (b[q] == 39 | b[q] == 34) q = _cge_gms_endq(b, q)
+        else {
+            while (q <= n) {
+                if (b[q] == 32) break
+                q++
+            }
+        }
+        tt = tt, substr(l, s, q - s)
+        ts = ts, s
+        te = te, q - 1
+    }
+}
+
+// The position of a semicolon outside quotes in a line, or zero
+real scalar _cge_gms_semi(string scalar l)
+{
+    real rowvector b
+    real scalar q, n
+    b = ascii(l)
+    n = cols(b)
+    q = 1
+    while (q <= n) {
+        if (b[q] == 39 | b[q] == 34) q = _cge_gms_endq(b, q)
+        else if (b[q] == 59) return(q)
+        else q++
+    }
+    return(0)
+}
+
+// A table, from after the word table to its semicolon: name, indexes and
+// cells. Each number is under the column label it overlaps; a line starting
+// with + gives the column labels of a continued table
+void _cge_gms_table(real rowvector b, string scalar T, real scalar p, string scalar name, string scalar dom,
+                    string matrix keys, real colvector vals)
+{
+    real scalar n, q, e, done, k, j, nh, ln, m, cnt
+    string scalar l, rl, where
+    string rowvector tt, hl
+    real rowvector ts, te, hs, he, hit
+    pointer(string matrix) colvector PK
+    pointer(real colvector) colvector PV
+    string matrix kk
+    real colvector vv
+
+    n = cols(b)
+    while (p <= n) {
+        if (b[p] != 32) break
+        p++
+    }
+    if (p > n) _cge_fail("GAMS file: a table has no name", 459)
+    if (!_cge_gms_isid(b[p], 1)) _cge_fail("GAMS file, line " + _cge_gms_line(b, p) + ": a table has no name", 459)
+    name = _cge_gms_id(b, T, p)
+    where = "table " + name
+    dom = ""
+    while (p <= n) {
+        if (b[p] != 32) break
+        p++
+    }
+    if (p <= n) {
+        if (b[p] == 40) {
+            q = p
+            while (q <= n) {
+                if (b[q] == 41) break
+                q++
+            }
+            dom = substr(T, p + 1, q - p - 1)
+            p = q + 1
+        }
+    }
+    // the rest of the line is the text of the table
+    while (p <= n) {
+        if (b[p] == 10) break
+        p++
+    }
+    p++
+    PK = J(0, 1, NULL)
+    PV = J(0, 1, NULL)
+    nh = 0
+    done = 0
+    m = 0
+    ln = strtoreal(_cge_gms_line(b, p)) - 1
+    while (!done & p <= n) {
+        ln++
+        q = p
+        while (q <= n) {
+            if (b[q] == 10) break
+            q++
+        }
+        l = substr(T, p, q - p)
+        e = _cge_gms_semi(l)
+        if (e) {
+            l = substr(l, 1, e - 1)
+            done = 1
+            p = p + e
+        }
+        else p = q + 1
+        if (strtrim(l) == "") continue
+        _cge_gms_ltok(l, tt, ts, te)
+        if (tt[1] == "+" | nh == 0) {
+            if (tt[1] == "+") {
+                if (cols(tt) == 1) _cge_fail(where + ", line " + strofreal(ln) + ": + without column labels", 459)
+                tt = tt[|2 \ cols(tt)|]
+                ts = ts[|2 \ cols(ts)|]
+                te = te[|2 \ cols(te)|]
+            }
+            nh = cols(tt)
+            hl = J(1, nh, "")
+            for (k = 1; k <= nh; k++) {
+                hl[k] = _cge_gms_unq(tt[k])
+                if (cols(_cge_gms_keyparts(tt[k])) > 1) _cge_fail(where + " has more than two indexes; a SAM has two", 459)
+            }
+            hs = ts
+            he = te
+            continue
+        }
+        rl = tt[1]
+        if (cols(_cge_gms_keyparts(rl)) > 1) _cge_fail(where + " has more than two indexes; a SAM has two", 459)
+        rl = _cge_gms_unq(rl)
+        cnt = cols(tt) - 1
+        if (!cnt) continue
+        kk = J(cnt, 2, "")
+        vv = J(cnt, 1, .)
+        for (k = 2; k <= cols(tt); k++) {
+            hit = selectindex((ts[k] :<= he) :& (te[k] :>= hs))
+            if (!cols(hit)) {
+                _cge_fail(where + ", line " + strofreal(ln) + ": the value " + tt[k] + " in row " + rl +
+                          " is under no column label", 459)
+            }
+            j = hit[1]
+            kk[k - 1, .] = (rl, hl[j])
+            vv[k - 1] = _cge_gms_num(tt[k], where + ", line " + strofreal(ln))
+        }
+        PK = PK \ &(kk[., .])
+        PV = PV \ &(vv[.])
+        m = m + cnt
+    }
+    if (!done) _cge_fail(where + " is not closed with a semicolon", 459)
+    kk = J(m, 2, "")
+    vv = J(m, 1, .)
+    e = 0
+    for (k = 1; k <= rows(PK); k++) {
+        q = rows(*PK[k])
+        kk[|e + 1, 1 \ e + q, 2|] = *PK[k]
+        vv[|e + 1 \ e + q|] = *PV[k]
+        e = e + q
+    }
+    keys = kk
+    vals = vv
+}
+
+// Reads the parameter symbol of a GAMS file as the SAM (Section 1, form 4)
+void _cge_sam_gms(string scalar fn, string scalar symbol)
+{
+    string colvector lines, el, order, raw
+    string scalar T, id, kw, sym, symdom, nm, dm, low, inner, ex
+    string rowvector found, dl, ix
+    string matrix D, keys, tk
+    real colvector vals, tv
+    real rowvector b
+    real scalar n, p, k, nd, multi, q, s, got, i, j, nout
+    real matrix S
+    transmorphic SETS, ALIAS, POS
+    string colvector L1, L2
+
+    lines = _cge_gms_lines(fn, 0)
+    T = invtokens(lines', char(10)) + char(10)
+    b = ascii(T)
+    n = cols(b)
+    SETS = asarray_create()
+    ALIAS = asarray_create()
+    found = J(1, 0, "")
+    keys = J(0, 2, "")
+    vals = J(0, 1, .)
+    sym = strlower(symbol)
+    symdom = ""
+    got = 0
+    p = 1
+    while (p <= n) {
+        if (b[p] == 32 | b[p] == 10 | b[p] == 59) {
+            p++
+            continue
+        }
+        if (!_cge_gms_isid(b[p], 1)) {
+            p = _cge_gms_endstmt(b, p)
+            continue
+        }
+        id = _cge_gms_id(b, T, p)
+        kw = strlower(id)
+        if (anyof(("set", "sets"), kw)) {
+            D = _cge_gms_decl(b, T, p)
+            for (k = 1; k <= rows(D); k++) {
+                _cge_gms_setelems(D[k, 3], D[k, 1], el, multi)
+                if (!multi & rows(el)) asarray(SETS, strlower(D[k, 1]), el)
+            }
+        }
+        else if (anyof(("parameter", "parameters", "scalar", "scalars"), kw)) {
+            D = _cge_gms_decl(b, T, p)
+            for (k = 1; k <= rows(D); k++) {
+                found = found, D[k, 1]
+                if (strlower(D[k, 1]) != sym) continue
+                got = 1
+                if (symdom == "") symdom = D[k, 2]
+                if (D[k, 3] != "") _cge_gms_list(D[k, 3], D[k, 1], keys, vals)
+            }
+        }
+        else if (kw == "table") {
+            _cge_gms_table(b, T, p, nm, dm, tk, tv)
+            found = found, nm
+            if (strlower(nm) == sym) {
+                got = 1
+                if (symdom == "") symdom = dm
+                keys = keys \ tk
+                vals = vals \ tv
+            }
+        }
+        else if (kw == "alias") {
+            q = _cge_gms_endstmt(b, p)
+            inner = substr(T, p, q - p - 1)
+            p = q
+            // each group in parentheses: a set and its aliases
+            while ((s = strpos(inner, "("))) {
+                k = strpos(inner, ")")
+                if (k < s) break
+                dl = tokens(subinstr(substr(inner, s + 1, k - s - 1), ",", " "))
+                for (j = 2; j <= cols(dl); j++) asarray(ALIAS, strlower(dl[j]), strlower(dl[1]))
+                inner = substr(inner, k + 1, .)
+            }
+        }
+        else if (kw == sym) {
+            // an assignment SAM('r','c') = number;
+            q = _cge_gms_endstmt(b, p)
+            ex = strtrim(substr(T, p, q - p - 1))
+            p = q
+            s = strpos(ex, "=")
+            if (substr(ex, 1, 1) != "(" | !s) {
+                _cge_fail("GAMS file: a statement with " + id + " that cge_sam cannot read: " + id + ex +
+                          "; it reads lists of data, tables and assignments of numbers to quoted labels", 459)
+            }
+            inner = strtrim(substr(ex, 1, s - 1))
+            if (substr(inner, -1, 1) != ")") {
+                _cge_fail("GAMS file: a statement with " + id + " that cge_sam cannot read: " + id + ex, 459)
+            }
+            ix = _cge_split(substr(inner, 2, strlen(inner) - 2), ",", "''" + `""""')
+            if (cols(ix) != 2) _cge_fail("GAMS file: " + id + ex + " does not assign one cell of two indexes", 459)
+            for (j = 1; j <= 2; j++) {
+                ix[j] = strtrim(ix[j])
+                if (!anyof(("'", `"""'), substr(ix[j], 1, 1))) {
+                    _cge_fail("GAMS file: " + id + ex + " assigns cells by sets; cge_sam reads assignments of numbers to quoted labels", 459)
+                }
+                ix[j] = _cge_gms_unq(ix[j])
+            }
+            keys = keys \ ix
+            vals = vals \ _cge_gms_num(substr(ex, s + 1, .), "GAMS file, " + id + ex)
+            got = 1
+        }
+        else p = _cge_gms_endstmt(b, p)
+    }
+    if (!got) {
+        found = uniqrows(found')'
+        _cge_fail("GAMS file " + fn + " has no parameter or table " + symbol +
+                  (cols(found) ? "; it has " + invtokens(found, ", ") : ""), 111)
+    }
+    if (!rows(keys)) _cge_fail(symbol + " in " + fn + " has no data", 459)
+
+    // the order of the accounts: the elements of the sets of the indexes, if
+    // declared in the file, then labels in the order they first appear
+    order = J(0, 1, "")
+    dl = tokens(subinstr(symdom, ",", " "))
+    for (k = 1; k <= cols(dl); k++) {
+        low = strlower(dl[k])
+        nd = 0
+        while (asarray_contains(ALIAS, low) & nd < 50) {
+            low = asarray(ALIAS, low)
+            nd++
+        }
+        if (asarray_contains(SETS, low)) order = order \ asarray(SETS, low)
+    }
+    nd = rows(order)
+    order = order \ keys[., 1] \ keys[., 2]
+    POS = asarray_create()
+    raw = J(rows(order), 1, "")
+    nout = 0
+    for (k = 1; k <= rows(order); k++) {
+        low = strlower(order[k])
+        if (asarray_contains(POS, low)) continue
+        nout++
+        raw[nout] = order[k]
+        asarray(POS, low, nout)
+        if (k > nd & nd) printf("{txt}Label {res}%s{txt} of %s is not an element of the sets of its indexes\n", order[k], symbol)
+    }
+    raw = raw[|1 \ nout|]
+    S = J(nout, nout, 0)
+    for (k = 1; k <= rows(keys); k++) {
+        i = asarray(POS, strlower(keys[k, 1]))
+        j = asarray(POS, strlower(keys[k, 2]))
+        S[i, j] = vals[k]
+    }
+    printf("{txt}Parameter {res}%s{txt} read from the GAMS file {res}%s{txt}: {res}%f{txt} cells\n", symbol, fn, rows(keys))
+    L1 = raw
+    L2 = raw
+    (void) _cge_sam_totals(L1, L2, S)
+    _cge_sam_start(_cge_names(L1), S, 0, "SAM read")
+    st_global("r(symbol)", symbol)
+}
+
+// ---------------------------------------------------------------------
+// The SAM against a benchmark SAM (docs/sam_tools.md, Section 8, from version 0.58.0)
+// ---------------------------------------------------------------------
+
+// Keeps the model in memory while the benchmark SAM is read
+void _cge_cmp_keep()
+{
+    struct cge_model scalar M
+    pointer() scalar q
+    M = _cge_load()
+    _cge_need(M, "sam")
+    if ((q = findexternal("cge__cmpkeep")) == NULL) q = crexternal("cge__cmpkeep")
+    *q = M
+}
+
+// Restores the model kept, if it was not restored
+void _cge_cmp_restore()
+{
+    struct cge_model scalar M
+    pointer() scalar q
+    if ((q = findexternal("cge__cmpkeep")) == NULL) return
+    M = *q
+    _cge_store(M)
+    rmexternal("cge__cmpkeep")
+}
+
+// The benchmark SAM just read against the SAM of the model kept, which is
+// restored
+void _cge_cmp_run(string scalar basis, real scalar top, real scalar save, string scalar bname)
+{
+    struct cge_model scalar B, M
+    pointer() scalar q
+    B = _cge_load()
+    q = findexternal("cge__cmpkeep")
+    M = *q
+    _cge_store(M)
+    rmexternal("cge__cmpkeep")
+    _cge_sam_compare(M.labels0, M.S0, B.labels0, B.S0, basis, top, save, bname)
+}
+
+// The cells of the accounts of one SAM only, added to the data of the
+// comparison (mine: of the SAM in memory)
+void _cge_cmp_onlycells(string colvector L, real matrix X, real colvector only, real scalar mine,
+                        string colvector rl, string colvector cl, real colvector x, real colvector y,
+                        string colvector st)
+{
+    real colvector O, idx, v, r, c
+    real scalar n
+    n = rows(L)
+    if (!rows(only)) return
+    O = J(n, 1, 0)
+    O[only] = J(rows(only), 1, 1)
+    // a column and a row vector are not c-conformable
+    idx = selectindex(vec(((O * J(1, n, 1)) :| (J(n, 1, 1) * O')) :& (X :!= 0)))
+    if (!rows(idx) | !cols(idx)) return
+    v = vec(X)
+    v = v[idx]
+    r = mod(idx :- 1, n) :+ 1
+    c = floor((idx :- 1) :/ n) :+ 1
+    rl = rl \ L[r]
+    cl = cl \ L[c]
+    if (mine) {
+        x = x \ v
+        y = y \ J(rows(v), 1, .)
+        st = st \ J(rows(v), 1, "account only in memory")
+    }
+    else {
+        x = x \ J(rows(v), 1, .)
+        y = y \ v
+        st = st \ J(rows(v), 1, "account only in benchmark")
+    }
+}
+
+// The cells of a SAM on a basis: levels, shares of the SAM total or shares
+// of the column totals (coefficients)
+real matrix _cge_cmp_basis(real matrix S, string scalar basis, string scalar what)
+{
+    real rowvector cs
+    if (basis == "shares") {
+        if (sum(S) == 0) _cge_fail("the " + what + " has a total of zero; basis(shares) needs a total", 459)
+        return(S :/ sum(S))
+    }
+    if (basis == "columns") {
+        cs = colsum(S)
+        return(S :/ (cs + (cs :== 0)))
+    }
+    return(S)
+}
+
+// A number for the tables of the comparison
+string scalar _cge_cmp_fmt(real scalar v)
+{
+    if (v >= .) return(".")
+    if (v == 0) return("0")
+    if (abs(v) >= 1e7 | abs(v) < 1e-4) return(strtrim(sprintf("%12.4e", v)))
+    return(strtrim(sprintf("%14.4f", v)))
+}
+
+void _cge_sam_compare(string colvector L1, real matrix S1, string colvector L0, real matrix S0,
+                      string scalar basis, real scalar top, real scalar save, string scalar bname)
+{
+    transmorphic A0, A1
+    real colvector i1, i0, only1, only0, a, b, d, ad, u, ord, pa, pb, sm, rr, cc, both, pc, rt1, rt0, ct1, ct0
+    real colvector prow, pcol, score, x, y
+    real matrix X1, X0, Ac, Bc, C, T
+    string colvector st, rl, cl
+    real scalar n1, n0, nc, k, m, nshow, sa, sb, sb2, mad, rmse, maxad, wape, swad, theil, cor, psi, med
+    real scalar nboth, nnew, ngone, nsign, out1, out0, at, r, c
+    string scalar unit
+
+    n1 = rows(L1)
+    n0 = rows(L0)
+    A0 = _cge_index(L0)
+    A1 = _cge_index(L1)
+    i1 = J(0, 1, .)
+    i0 = J(0, 1, .)
+    only1 = J(0, 1, .)
+    only0 = J(0, 1, .)
+    for (k = 1; k <= n1; k++) {
+        if (asarray_contains(A0, L1[k])) {
+            i1 = i1 \ k
+            i0 = i0 \ asarray(A0, L1[k])
+        }
+        else only1 = only1 \ k
+    }
+    for (k = 1; k <= n0; k++) {
+        if (!asarray_contains(A1, L0[k])) only0 = only0 \ k
+    }
+    nc = rows(i1)
+    if (!nc) _cge_fail("no account of the SAM in memory is in the benchmark SAM; the labels must agree", 459)
+    st_rclear()
+    X1 = _cge_cmp_basis(S1, basis, "SAM in memory")
+    X0 = _cge_cmp_basis(S0, basis, "benchmark SAM")
+    Ac = X1[i1, i1]
+    Bc = X0[i0, i0]
+    a = vec(Ac)
+    b = vec(Bc)
+    u = selectindex((a :!= 0) :| (b :!= 0))
+    if (!rows(u) | !cols(u)) u = J(0, 1, .)
+    a = a[u]
+    b = b[u]
+    // the row and the column of each cell (vec stacks the columns)
+    rr = mod(u :- 1, nc) :+ 1
+    cc = floor((u :- 1) :/ nc) :+ 1
+    d = a - b
+    ad = abs(d)
+    m = rows(u)
+    nboth = sum((a :!= 0) :& (b :!= 0))
+    nnew = sum((a :!= 0) :& (b :== 0))
+    ngone = sum((a :== 0) :& (b :!= 0))
+    nsign = sum((a :* b) :< 0)
+    mad = 0
+    rmse = 0
+    maxad = 0
+    if (m) {
+        mad = mean(ad)
+        rmse = sqrt(mean(d :^ 2))
+        maxad = max(ad)
+    }
+    sb = sum(abs(b))
+    sa = sum(abs(a))
+    sb2 = sum(b :^ 2)
+    wape = (sb > 0 ? 100 * sum(ad) / sb : .)
+    swad = (sb2 > 0 ? sum(abs(b) :* ad) / sb2 : .)
+    theil = (sb2 > 0 ? sqrt(sum(d :^ 2) / sb2) : .)
+    cor = .
+    if (m > 1) {
+        if (variance(a) > 0 & variance(b) > 0) {
+            C = correlation((a, b))
+            cor = C[2, 1]
+        }
+    }
+    // psi of Knudsen and Fotheringham: the information of the two sets of
+    // shares against their average, from 0 (equal) to 2 ln 2 (disjoint)
+    psi = .
+    if (sa > 0 & sb > 0) {
+        pa = abs(a) :/ sa
+        pb = abs(b) :/ sb
+        sm = (pa + pb) :/ 2
+        psi = sum(select(pa :* ln(pa :/ sm), pa :> 0)) + sum(select(pb :* ln(pb :/ sm), pb :> 0))
+    }
+    med = .
+    both = selectindex((a :!= 0) :& (b :!= 0))
+    if (rows(both) & cols(both)) {
+        pc = sort(abs(100 :* d[both] :/ abs(b[both])), 1)
+        k = rows(pc)
+        if (mod(k, 2)) med = pc[(k + 1) / 2]
+        else med = (pc[k / 2] + pc[k / 2 + 1]) / 2
+    }
+    // totals, in levels, of the accounts in both
+    rt1 = rowsum(S1)
+    rt1 = rt1[i1]
+    rt0 = rowsum(S0)
+    rt0 = rt0[i0]
+    ct1 = colsum(S1)'
+    ct1 = ct1[i1]
+    ct0 = colsum(S0)'
+    ct0 = ct0[i0]
+    prow = 100 :* (rt1 :/ editvalue(rt0, 0, .) :- 1)
+    pcol = 100 :* (ct1 :/ editvalue(ct0, 0, .) :- 1)
+    // the share of the SAM in accounts of one SAM only
+    out1 = (sum(abs(S1)) > 0 ? 1 - sum(abs(S1[i1, i1])) / sum(abs(S1)) : 0)
+    out0 = (sum(abs(S0)) > 0 ? 1 - sum(abs(S0[i0, i0])) / sum(abs(S0)) : 0)
+
+    unit = (basis == "levels" ? "Cells in levels" : (basis == "shares" ? "Cells as shares of the SAM total" :
+            "Cells as shares of their column totals"))
+    printf("\n{txt}Comparison of the SAM in memory with the benchmark SAM {res}%s\n", bname)
+    printf("{txt}%s\n", unit)
+    printf("{txt}Accounts in both: {res}%f{txt}; only in the SAM in memory: {res}%f{txt}; only in the benchmark: {res}%f\n",
+           nc, rows(only1), rows(only0))
+    if (rows(only1)) {
+        printf("{txt}  Only in the SAM in memory: {res}%s%s\n", invtokens(L1[only1[|1 \ min((10, rows(only1)))|]]'),
+               (rows(only1) > 10 ? " ..." : ""))
+        printf("{txt}  (their cells are {res}%5.2f{txt}%% of the SAM's absolute total)\n", 100 * out1)
+    }
+    if (rows(only0)) {
+        printf("{txt}  Only in the benchmark: {res}%s%s\n", invtokens(L0[only0[|1 \ min((10, rows(only0)))|]]'),
+               (rows(only0) > 10 ? " ..." : ""))
+        printf("{txt}  (their cells are {res}%5.2f{txt}%% of the benchmark's absolute total)\n", 100 * out0)
+    }
+    printf("{txt}SAM total: {res}%s{txt} (in memory) and {res}%s{txt} (benchmark)\n", _cge_cmp_fmt(sum(S1)), _cge_cmp_fmt(sum(S0)))
+    printf("{txt}Cells of the accounts in both, not zero in either: {res}%f\n", m)
+    printf("{txt}  not zero in both {res}%f{txt}; only in the SAM in memory {res}%f{txt}; only in the benchmark {res}%f{txt}; of opposite signs {res}%f\n",
+           nboth, nnew, ngone, nsign)
+    printf("\n{txt}Distance between the two SAMs\n")
+    printf("{txt}  %-52s {res}%s\n", "Mean absolute difference", _cge_cmp_fmt(mad))
+    printf("{txt}  %-52s {res}%s\n", "Root mean squared difference", _cge_cmp_fmt(rmse))
+    printf("{txt}  %-52s {res}%s\n", "Largest absolute difference", _cge_cmp_fmt(maxad))
+    printf("{txt}  %-52s {res}%s\n", "Weighted absolute percentage error (%)", _cge_cmp_fmt(wape))
+    printf("{txt}  %-52s {res}%s\n", "Standardised weighted absolute difference", _cge_cmp_fmt(swad))
+    printf("{txt}  %-52s {res}%s\n", "Theil's U", _cge_cmp_fmt(theil))
+    printf("{txt}  %-52s {res}%s\n", "Correlation of the cells", _cge_cmp_fmt(cor))
+    printf("{txt}  %-52s {res}%s\n", "Psi (0 equal, 1.3863 no cell in common)", _cge_cmp_fmt(psi))
+    printf("{txt}  %-52s {res}%s\n", "Median absolute change of cells in both (%)", _cge_cmp_fmt(med))
+    nshow = min((top, m))
+    if (nshow > 0) {
+        ord = order(ad, -1)
+        printf("\n{txt}Largest differences of cells\n")
+        printf("{txt}  %-16s %-16s %14s %14s %14s %10s  %s\n", "row", "column", "in memory", "benchmark", "difference", "change %", "")
+        for (k = 1; k <= nshow; k++) {
+            at = ord[k]
+            r = i1[rr[at]]
+            c = i1[cc[at]]
+            printf("{txt}  %-16s %-16s {res}%14s %14s %14s %10s{txt}  %s\n", abbrev(L1[r], 16), abbrev(L1[c], 16),
+                   _cge_cmp_fmt(a[at]), _cge_cmp_fmt(b[at]), _cge_cmp_fmt(d[at]),
+                   (b[at] != 0 ? sprintf("%10.2f", 100 * d[at] / abs(b[at])) : "."),
+                   (b[at] == 0 ? "only in memory" : (a[at] == 0 ? "only in benchmark" : (a[at] * b[at] < 0 ? "sign" : ""))))
+        }
+    }
+    nshow = min((top, nc))
+    if (nshow > 0) {
+        score = editmissing(rowmax((abs(prow), abs(pcol))), 0)
+        ord = order(score, -1)
+        printf("\n{txt}Accounts whose totals changed most (levels)\n")
+        printf("{txt}  %-16s %14s %14s %10s %10s\n", "account", "row in memory", "row benchmark", "row %", "column %")
+        for (k = 1; k <= nshow; k++) {
+            at = ord[k]
+            printf("{txt}  %-16s {res}%14s %14s %10s %10s\n", abbrev(L1[i1[at]], 16), _cge_cmp_fmt(rt1[at]), _cge_cmp_fmt(rt0[at]),
+                   (prow[at] < . ? sprintf("%10.2f", prow[at]) : "."), (pcol[at] < . ? sprintf("%10.2f", pcol[at]) : "."))
+        }
+    }
+    printf("\n")
+
+    st_numscalar("r(N_common)", nc)
+    st_numscalar("r(N_only)", rows(only1))
+    st_numscalar("r(N_only_benchmark)", rows(only0))
+    st_numscalar("r(N_cells)", m)
+    st_numscalar("r(N_both)", nboth)
+    st_numscalar("r(N_new)", nnew)
+    st_numscalar("r(N_gone)", ngone)
+    st_numscalar("r(N_sign)", nsign)
+    st_numscalar("r(total)", sum(S1))
+    st_numscalar("r(total_benchmark)", sum(S0))
+    st_numscalar("r(mad)", mad)
+    st_numscalar("r(rmse)", rmse)
+    st_numscalar("r(maxabsdiff)", maxad)
+    st_numscalar("r(wape)", wape)
+    st_numscalar("r(swad)", swad)
+    st_numscalar("r(theil)", theil)
+    st_numscalar("r(corr)", cor)
+    st_numscalar("r(psi)", psi)
+    st_numscalar("r(medpct)", med)
+    st_global("r(basis)", basis)
+    st_global("r(only)", (rows(only1) ? invtokens(L1[only1]') : ""))
+    st_global("r(only_benchmark)", (rows(only0) ? invtokens(L0[only0]') : ""))
+    T = (rt1, rt0, ct1, ct0)
+    st_matrix("r(totals)", T)
+    st_matrixrowstripe("r(totals)", (J(nc, 1, ""), L1[i1]))
+    st_matrixcolstripe("r(totals)", (J(4, 1, ""), ("row" \ "row_benchmark" \ "column" \ "column_benchmark")))
+
+    if (!save) return
+    // the cells as data: those of the accounts in both, then those of
+    // accounts of one SAM only
+    rl = L1[i1[rr]]
+    cl = L1[i1[cc]]
+    x = a
+    y = b
+    st = J(m, 1, "both")
+    for (k = 1; k <= m; k++) {
+        if (b[k] == 0) st[k] = "only in memory"
+        else if (a[k] == 0) st[k] = "only in benchmark"
+        else if (a[k] * b[k] < 0) st[k] = "opposite signs"
+    }
+    _cge_cmp_onlycells(L1, X1, only1, 1, rl, cl, x, y, st)
+    _cge_cmp_onlycells(L0, X0, only0, 0, rl, cl, x, y, st)
+    stata("quietly clear")
+    if (!rows(rl)) return
+    st_addobs(rows(rl))
+    (void) st_addvar("str" + strofreal(max((1, max(strlen(rl))))), "row")
+    (void) st_addvar("str" + strofreal(max((1, max(strlen(cl))))), "column")
+    (void) st_addvar("double", ("sam", "benchmark", "difference", "pct"))
+    (void) st_addvar("str" + strofreal(max(strlen(st))), "status")
+    st_sstore(., "row", rl)
+    st_sstore(., "column", cl)
+    st_store(., ("sam", "benchmark"), (x, y))
+    st_store(., "difference", editmissing(x, 0) - editmissing(y, 0))
+    st_store(., "pct", 100 :* (x :/ editvalue(y, 0, .) :- 1))
+    st_sstore(., "status", st)
+    stata("label variable sam " + `"""' + "cell of the SAM in memory (" + unit + ")" + `"""')
+    stata("label variable benchmark " + `"""' + "cell of the benchmark SAM (" + unit + ")" + `"""')
+    stata("label variable difference " + `"""' + "in memory minus benchmark" + `"""')
+    stata("label variable pct " + `"""' + "change from the benchmark, %" + `"""')
+}
+
+// ---------------------------------------------------------------------
+// Synthetic SAMs of any size (Section 9 of docs/sam_tools.md, from version
+// 0.58.0)
+// ---------------------------------------------------------------------
+
+// Uniform numbers in (0, 1) of the minimal standard generator of Park and
+// Miller (1988), x = 16807 x mod (2^31 - 1), exact in double precision: the
+// same numbers on every computer and version of Stata
+real colvector _cge_lcg(real scalar state, real scalar m)
+{
+    real colvector u
+    real scalar k
+    u = J(m, 1, .)
+    for (k = 1; k <= m; k++) {
+        state = mod(16807 * state, 2147483647)
+        u[k] = state / 2147483647
+    }
+    return(u)
+}
+
+// Labels with a number of w digits
+string colvector _cge_synth_lab(string scalar stem, real scalar n, real scalar w)
+{
+    string colvector L
+    real scalar k
+    L = J(n, 1, "")
+    for (k = 1; k <= n; k++) L[k] = stem + substr("0000000000" + strofreal(k), -w, .)
+    return(L)
+}
+
+// A balanced SAM of n activities, each with its own commodity, high- and
+// low-skilled labour and capital, nh households, government with direct,
+// sales and import taxes, savings-investment and the rest of the world.
+// Every account but the rest of the world spends its income in fixed shares;
+// the rest of the world buys exports, sends transfers to households, grants
+// to the government and saves; the totals solve the multiplier system, so
+// the SAM balances
+void _cge_synth_build(real scalar n, real scalar nh, real scalar seed, real scalar density, real scalar noise,
+                      string colvector L, real matrix S)
+{
+    real scalar st, w, m, k, j, i, ig, itd, its, iti, isv, irw, sint, imp, tar, stx, it, frac, td, sv, scale
+    real colvector iA, iC, iF, iH, en, u, wts, z, y, e0, ex, outp, bad, g1, g2
+    real matrix A, Minv
+    string colvector Lh
+
+    st = mod(seed, 2147483647)
+    if (st <= 0) st = 1
+    (void) _cge_lcg(st, 25)
+    w = max((2, strlen(strofreal(max((n, nh))))))
+    if (nh == 1) Lh = "hhd"
+    else Lh = _cge_synth_lab("hhd", nh, w)
+    L = _cge_synth_lab("act", n, w) \ _cge_synth_lab("com", n, w) \ ("lab_hi" \ "lab_lo" \ "cap") \ Lh \
+        ("gov" \ "tax_dir" \ "tax_sal" \ "tax_imp" \ "sav" \ "row")
+    m = rows(L)
+    iA = 1::n
+    iC = (n + 1)::(2 * n)
+    iF = (2 * n + 1)::(2 * n + 3)
+    iH = (2 * n + 4)::(2 * n + 3 + nh)
+    ig = 2 * n + nh + 4
+    itd = ig + 1
+    its = ig + 2
+    iti = ig + 3
+    isv = ig + 4
+    irw = ig + 5
+    A = J(m, m, 0)
+    // activities: intermediate inputs of a share of commodities, own first,
+    // and value added
+    for (j = 1; j <= n; j++) {
+        u = _cge_lcg(st, n + 4)
+        sint = 0.3 + 0.3 * u[1]
+        wts = (u[|5 \ n + 4|] :< density) :* (0.05 :+ (_cge_lcg(st, n) :^ 2))
+        wts[j] = 0.05 + u[2]
+        A[iC, j] = sint :* wts :/ sum(wts)
+        wts = (0.5 \ 0.5 \ 0.5) + _cge_lcg(st, 3)
+        A[iF, j] = (1 - sint) :* wts :/ sum(wts)
+    }
+    // commodities: domestic output, imports (of four in five, and of the
+    // first), import and sales taxes
+    for (i = 1; i <= n; i++) {
+        u = _cge_lcg(st, 4)
+        imp = ((u[1] < 0.8 | i == 1) ? 0.05 + 0.35 * u[2] : 0)
+        tar = imp * 0.15 * u[3]
+        stx = 0.08 * u[4]
+        A[iA[i], iC[i]] = 1 - imp - tar - stx
+        A[irw, iC[i]] = imp
+        A[iti, iC[i]] = tar
+        A[its, iC[i]] = stx
+    }
+    // factors: households, high-skilled labour and capital more to the later
+    // households, low-skilled labour more to the earlier
+    for (k = 1; k <= nh; k++) {
+        frac = (nh > 1 ? (k - 1) / (nh - 1) : 0.5)
+        u = _cge_lcg(st, 3)
+        A[iH[k], iF[1]] = 0.2 + frac + 0.2 * u[1]
+        A[iH[k], iF[2]] = 1.2 - frac + 0.2 * u[2]
+        A[iH[k], iF[3]] = 0.1 + 2 * frac^2 + 0.2 * u[3]
+    }
+    for (k = 1; k <= 3; k++) A[iH, iF[k]] = A[iH, iF[k]] :/ sum(A[iH, iF[k]])
+    // households: direct tax and savings rising with the household, the rest
+    // spent on most commodities
+    for (k = 1; k <= nh; k++) {
+        frac = (nh > 1 ? (k - 1) / (nh - 1) : 0.5)
+        td = 0.02 + 0.10 * frac
+        sv = 0.05 + 0.15 * frac
+        u = _cge_lcg(st, n)
+        wts = (u :< 0.8) :* (0.1 :+ _cge_lcg(st, n))
+        if (sum(wts) == 0) wts[1] = 1
+        A[iC, iH[k]] = (1 - td - sv) :* wts :/ sum(wts)
+        A[itd, iH[k]] = td
+        A[isv, iH[k]] = sv
+    }
+    // government: commodities, transfers to households and savings
+    u = _cge_lcg(st, n)
+    wts = (u :< 0.5) :* (0.1 :+ _cge_lcg(st, n))
+    wts[n] = wts[n] + 0.5
+    A[iC, ig] = 0.6 :* wts :/ sum(wts)
+    wts = 0.5 :+ _cge_lcg(st, nh)
+    A[iH, ig] = 0.2 :* wts :/ sum(wts)
+    A[isv, ig] = 0.2
+    A[ig, itd] = 1
+    A[ig, its] = 1
+    A[ig, iti] = 1
+    // investment: commodities
+    u = _cge_lcg(st, n)
+    wts = (u :< 0.5) :* (0.1 :+ _cge_lcg(st, n))
+    wts[1] = wts[1] + 0.5
+    A[iC, isv] = wts :/ sum(wts)
+    // the rest of the world: exports (of three in five, and of the first),
+    // transfers to households, grants to the government and foreign
+    // savings (with the grants, the government's income is not only the tax
+    // accounts, whose totals are each one cell, so that RAS can balance a
+    // SAM with noise)
+    scale = 100
+    u = _cge_lcg(st, n)
+    e0 = ((u :< 0.6) :| ((1::n) :== 1)) :* scale :* (0.1 :+ 0.5 :* _cge_lcg(st, n))
+    z = J(m, 1, 0)
+    z[iH] = scale * n / (10 * nh) :* (0.5 :+ _cge_lcg(st, nh))
+    z[isv] = scale * n * (0.05 + 0.1 * _cge_lcg(st, 1))
+    z[ig] = scale * n * (0.01 + 0.02 * _cge_lcg(st, 1))
+    en = (1::m)
+    en = select(en, en :!= irw)
+    // exports at most half the output of their activity, so that domestic
+    // sales are positive
+    ex = e0
+    Minv = luinv(I(m - 1) - A[en, en])
+    if (hasmissing(Minv)) _cge_fail("the multiplier system of the synthetic SAM is singular; try another seed()", 430)
+    for (it = 1; it <= 200; it++) {
+        z[iC] = ex
+        y = J(m, 1, 0)
+        y[en] = Minv * z[en]
+        outp = y[iA]
+        bad = selectindex(ex :> 0.5 :* outp :* (1 + 1e-12))
+        if (!rows(bad) | !cols(bad)) break
+        ex[bad] = 0.5 :* outp[bad]
+    }
+    S = A :* y'
+    S[., irw] = z
+    if (noise > 0) {
+        // each cell times exp(noise e), e standard normal (Box and Muller)
+        for (j = 1; j <= m; j++) {
+            g1 = _cge_lcg(st, m)
+            g2 = _cge_lcg(st, m)
+            S[., j] = S[., j] :* exp(noise :* sqrt(-2 :* ln(g1)) :* cos(2 * pi() :* g2))
+        }
+    }
+}
+
+// The synthetic SAM as the data in memory, empty before
+void _cge_synth_data(string colvector L, real matrix S)
+{
+    real rowvector idx
+    st_addobs(rows(L))
+    (void) st_addvar("str" + strofreal(max((1, max(strlen(L))))), "account")
+    st_sstore(., "account", L)
+    idx = st_addvar("double", L')
+    st_store(., idx, S)
+}
+
+// The synthetic SAM as a CSV file that cge_sam reads
+void _cge_synth_write(string scalar fn, string colvector L, real matrix S, real scalar replace)
+{
+    real scalar fh, k
+    if (fileexists(fn)) {
+        if (!replace) _cge_fail("file " + fn + " already exists; specify replace", 602)
+        unlink(fn)
+    }
+    fh = fopen(fn, "w")
+    fput(fh, "account," + invtokens(L', ","))
+    for (k = 1; k <= rows(L); k++) fput(fh, L[k] + "," + invtokens(strtrim(strofreal(S[k, .], "%21.0g")), ","))
+    fclose(fh)
+}
+
+// cge_synthetic, sectors(): builds the SAM and loads it as data or writes it
+void _cge_synthetic_size(real scalar n, real scalar nh, real scalar seed, real scalar density, real scalar noise,
+                         string scalar fn, real scalar replace)
+{
+    string colvector L
+    real matrix S
+    real scalar maxdiff
+    _cge_synth_build(n, nh, seed, density, noise, L, S)
+    maxdiff = max(abs(rowsum(S) - colsum(S)'))
+    if (fn != "") _cge_synth_write(fn, L, S, replace)
+    else _cge_synth_data(L, S)
+    st_numscalar("r(N_accounts)", rows(L))
+    st_numscalar("r(total)", sum(S))
+    st_numscalar("r(maxdiff)", maxdiff)
+    st_numscalar("r(N_nonzero)", sum(S :!= 0))
+    st_global("r(accounts)", invtokens(L'))
+    st_global("r(activities)", invtokens(L[|1 \ n|]'))
+    st_global("r(commodities)", invtokens(L[|n + 1 \ 2 * n|]'))
+    st_global("r(factors)", "lab_hi lab_lo cap")
+    st_global("r(households)", invtokens(L[|2 * n + 4 \ 2 * n + 3 + nh|]'))
+}
+
 // Reads a SAM from long data in memory (Section 1, form 3)
 void _cge_sam_long(string scalar rvar, string scalar cvar, string scalar vvar)
 {
@@ -1161,6 +2495,90 @@ void _cge_sam_write(string scalar fn, real scalar islong, real scalar mapped, re
     fclose(fh)
     if (islong) printf("{txt}SAM saved to {res}%s{txt}: {res}%f{txt} non-zero cells\n", fn, ncell)
     else printf("{txt}SAM saved to {res}%s{txt}: {res}%f{txt} accounts\n", fn, rows(S))
+}
+
+// Writes the SAM as a GAMS file (Section 2, from version 0.58.0): the set
+// of accounts AC, its alias ACP and the SAM as a parameter with a list of
+// data or as a table, which cge_sam and GAMS read
+void _cge_sam_gmswrite(string scalar fn, real scalar mapped, real scalar replace, string scalar sym, real scalar table)
+{
+    string colvector labels
+    string rowvector num, cell
+    string scalar line
+    real matrix S
+    real rowvector nz, cs
+    real scalar fh, i, k, n, m, at, wl, w, b0, b1
+
+    _cge_sam_pick(mapped, labels, S)
+    if (fileexists(fn)) {
+        if (!replace) _cge_fail("file " + fn + " already exists; specify replace", 602)
+        unlink(fn)
+    }
+    n = rows(labels)
+    fh = fopen(fn, "w")
+    fput(fh, "* SAM written by cge_samexport (cge-stata " + _cge_version() + "): " + strofreal(n) + " accounts")
+    fput(fh, "Set AC 'accounts' /")
+    for (k = 1; k <= n; k++) fput(fh, "    " + labels[k] + (k < n ? "," : ""))
+    fput(fh, "/;")
+    fput(fh, "Alias (AC, ACP);")
+    if (!table) {
+        fput(fh, "Parameter " + sym + "(AC, ACP) 'social accounting matrix' /")
+        m = sum(S :!= 0)
+        at = 0
+        for (i = 1; i <= n; i++) {
+            nz = selectindex(S[i, .] :!= 0)
+            if (!cols(nz)) continue
+            num = _cge_gms_numstr(S[i, nz])
+            for (k = 1; k <= cols(nz); k++) {
+                at++
+                fput(fh, "    " + labels[i] + "." + labels[nz[k]] + " " + num[k] + (at < m ? "," : ""))
+            }
+        }
+        fput(fh, "/;")
+    }
+    else {
+        // blocks of eight columns; each number ends in the last column of
+        // its column label, under it
+        fput(fh, "Table " + sym + "(AC, ACP) 'social accounting matrix'")
+        wl = max(strlen(labels)) + 2
+        for (b0 = 1; b0 <= n; b0 = b0 + 8) {
+            b1 = min((b0 + 7, n))
+            cs = b0..b1
+            w = max(strlen(labels[cs]))
+            for (i = 1; i <= n; i++) w = max((w, max(strlen(_cge_gms_numstr(S[i, cs])))))
+            w = w + 2
+            line = (b0 > 1 ? "+" + (wl - 1) * " " : wl * " ")
+            for (k = 1; k <= cols(cs); k++) line = line + (w - strlen(labels[cs[k]])) * " " + labels[cs[k]]
+            fput(fh, line)
+            for (i = 1; i <= n; i++) {
+                if (!any(S[i, cs] :!= 0)) continue
+                cell = _cge_gms_numstr(S[i, cs])
+                line = labels[i] + (wl - strlen(labels[i])) * " "
+                for (k = 1; k <= cols(cs); k++) {
+                    if (S[i, cs[k]] == 0) line = line + w * " "
+                    else line = line + (w - strlen(cell[k])) * " " + cell[k]
+                }
+                fput(fh, strrtrim(line))
+            }
+        }
+        fput(fh, ";")
+    }
+    fclose(fh)
+    printf("{txt}SAM saved to {res}%s{txt}: parameter {res}%s{txt} as a %s, {res}%f{txt} accounts\n", fn, sym,
+           (table ? "table" : "list of data"), n)
+}
+
+// Numbers of a GAMS file: exact, with a zero before a decimal point
+string rowvector _cge_gms_numstr(real rowvector x)
+{
+    string rowvector s
+    real scalar k
+    s = _cge_numstr(x)
+    for (k = 1; k <= cols(s); k++) {
+        if (substr(s[k], 1, 1) == ".") s[k] = "0" + s[k]
+        else if (substr(s[k], 1, 2) == "-.") s[k] = "-0" + substr(s[k], 2, .)
+    }
+    return(s)
 }
 
 // Puts the SAM in the (empty) data in memory (Section 2)
@@ -1988,21 +3406,19 @@ real colvector _cge_ras_factor(real colvector u, real colvector p, real colvecto
     return(x)
 }
 
-// Generalised RAS (Section 5.1)
-real matrix _cge_ras(string colvector L, real matrix S0, real matrix fixed, string scalar rule,
-                     real colvector K, real colvector tK, real scalar tol, real scalar maxit,
-                     real scalar it, real colvector t)
+// The RAS target of each account (Section 5.1): the rule's total, a total
+// given, the total implied by cells that cannot change, and one total for
+// accounts whose totals are one cell
+real colvector _cge_ras_targets(string colvector L, real matrix S0, real matrix fixed, string scalar rule,
+                                real colvector K, real colvector tK, real scalar tol)
 {
-    real matrix free, P, N, F, Pt, Nt
-    real colvector given, rowfree, colfree, frow, fcol, u, v, r, s, rt, ct, hist, implied, pinned, comp, nzr, nzc
-    real colvector members, vals, y
-    real scalar n, scale, k, err, a, b
+    real matrix free, F
+    real colvector t, given, rowfree, colfree, frow, fcol, implied, pinned, comp, nzr, nzc, members, vals, y
+    real scalar n, scale, k, a, b
 
     n = rows(L)
     scale = max((1, max(abs(S0))))
     free = (S0 :!= 0) :& !fixed
-    P = S0 :* (free :& (S0 :> 0))
-    N = -S0 :* (free :& (S0 :< 0))
     F = S0 :* !free
     if (rule == "average") t = 0.5 :* (rowsum(S0) + colsum(S0)')
     else if (rule == "rows") t = rowsum(S0)
@@ -2066,6 +3482,29 @@ real matrix _cge_ras(string colvector L, real matrix S0, real matrix fixed, stri
         }
         else t[members] = J(rows(members), 1, mean(t[members]))
     }
+    return(t)
+}
+
+// Generalised RAS (Section 5.1)
+real matrix _cge_ras(string colvector L, real matrix S0, real matrix fixed, string scalar rule,
+                     real colvector K, real colvector tK, real scalar tol, real scalar maxit,
+                     real scalar it, real colvector t)
+{
+    real matrix free, P, N, F, Pt, Nt
+    real colvector rowfree, colfree, frow, fcol, u, v, r, s, rt, ct, hist
+    real scalar n, scale, err
+
+    n = rows(L)
+    scale = max((1, max(abs(S0))))
+    free = (S0 :!= 0) :& !fixed
+    P = S0 :* (free :& (S0 :> 0))
+    N = -S0 :* (free :& (S0 :< 0))
+    F = S0 :* !free
+    t = _cge_ras_targets(L, S0, fixed, rule, K, tK, tol)
+    rowfree = (rowsum(free) :> 0)
+    colfree = (colsum(free)' :> 0)
+    frow = rowsum(F)
+    fcol = colsum(F)'
     u = t - frow
     v = t - fcol
     Pt = P'
@@ -2124,9 +3563,12 @@ real colvector _cge_components(real matrix free)
     return(comp)
 }
 
-// Cells of the cross-entropy solution for multipliers theta (Section 5.2)
+// Cells of the cross-entropy solution for multipliers theta (Section 5.2).
+// With reliability weights WT (from version 0.58.0) the measure of each cell
+// is multiplied by its weight, and the cell is x0 exp(a / w); WT is one for
+// the measure without weights
 void _cge_ce_cells(real colvector theta, real colvector imu, real colvector iK, real matrix P, real matrix N,
-                   real matrix Xp, real matrix Xn, real colvector mu, real colvector rho)
+                   real matrix Xp, real matrix Xn, real colvector mu, real colvector rho, real matrix WT)
 {
     real matrix A
     real scalar n, nmu
@@ -2138,24 +3580,26 @@ void _cge_ce_cells(real colvector theta, real colvector imu, real colvector iK, 
     if (rows(iK)) rho[iK] = theta[|nmu + 1 \ rows(theta)|]
     // a_ij = mu_i - mu_j + rho_i (a column and a row vector are not c-conformable)
     A = (mu + rho) * J(1, n, 1) - J(n, 1, 1) * mu'
+    A = A :/ WT
     Xp = P :* exp(A :* (P :> 0))
     Xn = N :* exp(-A :* (N :> 0))
 }
 
 real scalar _cge_ce_phi(real colvector theta, real colvector imu, real colvector iK, real matrix P, real matrix N,
-                        real colvector c, real colvector frow, real colvector t)
+                        real colvector c, real colvector frow, real colvector t, real matrix WT)
 {
     real matrix Xp, Xn
     real colvector mu, rho
-    _cge_ce_cells(theta, imu, iK, P, N, Xp, Xn, mu, rho)
+    _cge_ce_cells(theta, imu, iK, P, N, Xp, Xn, mu, rho, WT)
     // sum() ignores missing values, so an overflow is checked first
     if (hasmissing(Xp) | hasmissing(Xn)) return(.)
-    return(sum(Xp) + sum(Xn) + mu' * c + (rows(iK) ? rho[iK]' * (frow[iK] - t[iK]) : 0))
+    return(sum(WT :* Xp) + sum(WT :* Xn) + mu' * c + (rows(iK) ? rho[iK]' * (frow[iK] - t[iK]) : 0))
 }
 
-// Cross entropy (Section 5.2)
+// Cross entropy (Section 5.2), with reliability weights WT (from version
+// 0.58.0; one for every cell when not given)
 real matrix _cge_ce(string colvector L, real matrix S0, real matrix fixed, real colvector K, real colvector tK,
-                    real scalar tol, real scalar maxit, real scalar it)
+                    real scalar tol, real scalar maxit, real scalar it, | real matrix WT)
 {
     real matrix free, P, N, F, Xp, Xn, X, W, Hmm, Hrm, H
     real colvector c, frow, fcol, rowfree, colfree, known, t, rhofree, comp, mufree, iK, imu, members
@@ -2163,6 +3607,7 @@ real matrix _cge_ce(string colvector L, real matrix S0, real matrix fixed, real 
     real scalar n, scale, k, kk, implied, nmu, nK, err, f0, f1, slope, alpha, ls
 
     n = rows(L)
+    if (args() < 9) WT = J(n, n, 1)
     scale = max((1, max(abs(S0))))
     free = (S0 :!= 0) :& !fixed
     P = S0 :* (free :& (S0 :> 0))
@@ -2211,7 +3656,7 @@ real matrix _cge_ce(string colvector L, real matrix S0, real matrix fixed, real 
     nK = rows(iK)
 
     theta = J(nmu + nK, 1, 0)
-    _cge_ce_cells(theta, imu, iK, P, N, Xp, Xn, mu, rho)
+    _cge_ce_cells(theta, imu, iK, P, N, Xp, Xn, mu, rho, WT)
     for (it = 0; it <= maxit; it++) {
         X = Xp - Xn + F
         rx = rowsum(X)
@@ -2221,7 +3666,7 @@ real matrix _cge_ce(string colvector L, real matrix S0, real matrix fixed, real 
         if (nK) err = max((err, max(abs(h))))
         if (err <= tol * scale) break
         if (it == maxit) _cge_fail(sprintf("cross entropy did not converge in %f iterations", maxit), 430)
-        W = Xp + Xn
+        W = (Xp + Xn) :/ WT
         rs = rowsum(W)
         cs = colsum(W)'
         Hmm = diag(rs + cs) - W - W'
@@ -2238,7 +3683,7 @@ real matrix _cge_ce(string colvector L, real matrix S0, real matrix fixed, real 
         step = -cholsolve(H, grad)
         if (hasmissing(step)) step = -lusolve(H, grad)
         if (hasmissing(step)) _cge_fail("cross entropy: the Newton system is singular; the pattern of cells may not allow a unique balanced SAM", 430)
-        f0 = _cge_ce_phi(theta, imu, iK, P, N, c, frow, t)
+        f0 = _cge_ce_phi(theta, imu, iK, P, N, c, frow, t, WT)
         slope = grad' * step
         // Close to the solution the predicted decrease is below the rounding
         // of the dual, and the full Newton step is taken
@@ -2247,27 +3692,112 @@ real matrix _cge_ce(string colvector L, real matrix S0, real matrix fixed, real 
             alpha = 1
             for (ls = 1; ls <= 60; ls++) {
                 trial = theta + alpha :* step
-                f1 = _cge_ce_phi(trial, imu, iK, P, N, c, frow, t)
+                f1 = _cge_ce_phi(trial, imu, iK, P, N, c, frow, t, WT)
                 if (f1 < . & f1 <= f0 + 1e-4 * alpha * slope) break
                 alpha = alpha / 2
             }
             if (ls > 60) _cge_fail("cross entropy: the line search failed; no balanced SAM with this pattern may exist", 430)
         }
         theta = trial
-        _cge_ce_cells(theta, imu, iK, P, N, Xp, Xn, mu, rho)
+        _cge_ce_cells(theta, imu, iK, P, N, Xp, Xn, mu, rho, WT)
     }
     return(X)
 }
 
+// Values of cells from a list of row:col=#, row:*=#, *:col=#, *:*=# or
+// account=# (the row and the column of an account), where row, col and
+// account may hold the wildcards * and ? (from version 0.58.0); a later item
+// overrides an earlier one, and cells no item names are missing
+real matrix _cge_cellvalues(string colvector L, string scalar spec, string scalar what)
+{
+    real matrix V
+    string rowvector tok
+    string scalar s, lhs, r, c
+    real colvector ri, ci
+    real scalar n, k, e, p, v
+
+    n = rows(L)
+    V = J(n, n, .)
+    tok = tokens(spec)
+    for (k = 1; k <= cols(tok); k++) {
+        s = tok[k]
+        e = strpos(s, "=")
+        if (!e) _cge_fail(what + ": " + s + " needs the form cells=#", 198)
+        v = strtoreal(substr(s, e + 1, .))
+        if (v >= . | v <= 0) _cge_fail(what + ": " + s + " needs a positive number after =", 198)
+        lhs = substr(s, 1, e - 1)
+        p = strpos(lhs, ":")
+        if (p) {
+            r = substr(lhs, 1, p - 1)
+            c = substr(lhs, p + 1, .)
+        }
+        else {
+            r = lhs
+            c = ""
+        }
+        ri = selectindex(strmatch(L, r))
+        if (!rows(ri) | !cols(ri)) _cge_fail(what + ": no account matches " + r, 111)
+        if (p) {
+            ci = selectindex(strmatch(L, c))
+            if (!rows(ci) | !cols(ci)) _cge_fail(what + ": no account matches " + c, 111)
+            V[ri, ci] = J(rows(ri), rows(ci), v)
+        }
+        else {
+            V[ri, .] = J(rows(ri), n, v)
+            V[., ri] = J(n, rows(ri), v)
+        }
+    }
+    return(V)
+}
+
+// Reliability weights of the cells (Section 5.4, from version 0.58.0): given
+// in reliability(), one where none is given; or from the relative standard
+// errors of errors(), w = 1 / (se^2 |x0|), scaled to a geometric mean of one
+// over the cells that may change; one for cells that cannot change
+real matrix _cge_cellweights(string colvector L, real matrix S0, real matrix free, string scalar rel,
+                             string scalar err)
+{
+    real matrix V, W
+    real colvector v, s0, w, idx, miss
+    real scalar n, i, j
+    n = rows(L)
+    W = J(n, n, 1)
+    if (rel != "") {
+        V = editmissing(_cge_cellvalues(L, rel, "reliability()"), 1)
+        W = V :* free + !free
+    }
+    else if (err != "") {
+        V = _cge_cellvalues(L, err, "errors()")
+        v = vec(V)
+        s0 = vec(abs(S0))
+        idx = selectindex(vec(free))
+        if (!rows(idx) | !cols(idx)) return(W)
+        miss = selectindex(v[idx] :>= .)
+        if (rows(miss) & cols(miss)) {
+            j = ceil(idx[miss[1]] / n)
+            i = idx[miss[1]] - (j - 1) * n
+            _cge_fail("errors(): no error is given for cell " + L[i] + ":" + L[j] +
+                      "; give one for every cell that may change, for example *:*=0.05 first", 198)
+        }
+        w = J(n * n, 1, 1)
+        w[idx] = 1 :/ ((v[idx] :^ 2) :* s0[idx])
+        w[idx] = w[idx] :/ exp(mean(ln(w[idx])))
+        W = colshape(w, n)'
+    }
+    return(W)
+}
+
 void _cge_balance(string scalar method, string scalar rule, string scalar totals, string scalar fixspec,
-                  real scalar tol, real scalar maxit, real scalar show)
+                  real scalar tol, real scalar maxit, real scalar show, | string scalar rel, string scalar err)
 {
     struct cge_model scalar M
     string colvector L
-    real matrix S0, X, fixed
+    real matrix S0, X, fixed, WT
     real colvector K, tK, t, d, top, i, j
-    real scalar it, n, before, after, total0, nchanged, maxrel, k, nshow, scale
+    real scalar it, n, before, after, total0, nchanged, maxrel, k, nshow, scale, weighted
 
+    if (args() < 8) rel = ""
+    if (args() < 9) err = ""
     M = _cge_load()
     _cge_need(M, "sam")
     L = M.labels0
@@ -2277,14 +3807,27 @@ void _cge_balance(string scalar method, string scalar rule, string scalar totals
     _cge_totals(L, totals, K, tK)
     before = max(abs(rowsum(S0) - colsum(S0)'))
     total0 = sum(S0)
-    if (method == "ras") X = _cge_ras(L, S0, fixed, rule, K, tK, tol, maxit, it, t)
+    weighted = (rel != "" | err != "")
+    if (weighted) WT = _cge_cellweights(L, S0, (S0 :!= 0) :& !fixed, rel, err)
+    // RAS with weights is the cross entropy with every total given, the RAS
+    // targets, solved by Newton's method on its dual
+    if (method == "ras" & weighted) {
+        t = _cge_ras_targets(L, S0, fixed, rule, K, tK, tol)
+        X = _cge_ce(L, S0, fixed, (1::n), t, tol, maxit, it, WT)
+    }
+    else if (method == "ras") X = _cge_ras(L, S0, fixed, rule, K, tK, tol, maxit, it, t)
+    else if (weighted) X = _cge_ce(L, S0, fixed, K, tK, tol, maxit, it, WT)
     else X = _cge_ce(L, S0, fixed, K, tK, tol, maxit, it)
     after = max(abs(rowsum(X) - colsum(X)'))
     nchanged = sum(X :!= S0)
     d = vec(abs(X - S0))
     scale = max((1, max(abs(S0))))
     maxrel = max(vec(abs(X - S0) :/ (abs(S0) + (S0 :== 0))))
-    printf("{txt}%s: converged in {res}%f{txt} iterations\n", (method == "ras" ? "RAS" : "Cross entropy"), it)
+    if (weighted) {
+        printf("{txt}%s with %s: converged in {res}%f{txt} Newton steps\n", (method == "ras" ? "RAS" : "Cross entropy"),
+               (rel != "" ? "reliability weights" : "weights from relative errors"), it)
+    }
+    else printf("{txt}%s: converged in {res}%f{txt} iterations\n", (method == "ras" ? "RAS" : "Cross entropy"), it)
     printf("{txt}Largest row-column imbalance: {res}%9.3e{txt} before, {res}%9.3e{txt} after\n", before, after)
     printf("{txt}SAM total: {res}%g{txt} before, {res}%g{txt} after\n", total0, sum(X))
     printf("{txt}Cells changed: {res}%f{txt} of {res}%f{txt} non-zero; largest relative change {res}%9.3e\n",
@@ -2310,6 +3853,7 @@ void _cge_balance(string scalar method, string scalar rule, string scalar totals
     st_numscalar("r(N_changed)", nchanged)
     st_numscalar("r(maxrelchange)", maxrel)
     st_global("r(method)", method)
+    st_global("r(weights)", (rel != "" ? "reliability" : (err != "" ? "errors" : "")))
 }
 
 real colvector _cge_lookup(struct cge_model scalar M, string scalar list, string scalar what)

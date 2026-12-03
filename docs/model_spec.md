@@ -4465,6 +4465,63 @@ sections, the internal accounts, the emissions, the calibration option, the
 shocks with base and simulation values, the closure, and real GDP as
 cge_report gives it; the HTML has its tables; errors.
 
+## 69. SAM tools: weights, GAMS files, comparison and synthetic SAMs (from version 0.58.0)
+
+The model is unchanged; these extend the SAM tools of `docs/sam_tools.md`.
+
+**Reliability weights** (sam_tools.md, Section 5.4). `cge_balance,
+reliability(list)` or `errors(list)`: _cge_cellvalues parses the items
+(`row:col=#`, `row:*=#`, `*:col=#`, `*:*=#`, `account=#`; strmatch wildcards;
+later items override; unmatched pattern 111, bad form 198);
+_cge_cellweights gives WT (reliability, missing to 1, or errors w =
+1/(e² |x̄|) normalised to a geometric mean of one over the free cells, a free
+cell without an error 198; fixed cells weight 1). _cge_ce_cells divides the
+exponent by WT, _cge_ce_phi multiplies the exponential terms by WT, and the
+Hessian uses (Xp + Xn) :/ WT. With weights, RAS takes the targets of
+_cge_ras_targets (moved from _cge_ras, including tied accounts) as known
+totals of every account and calls _cge_ce; the default iterate() is then
+100. r(weights) is `reliability`, `errors` or empty.
+
+**GAMS files** (Section 1, form 4). `cge_sam using f.inc|f.gms[, symbol()]`:
+_cge_gms_lines (comments, $ontext/$offtext, $include up to 20 deep, relative
+names first in the including file's folder, tabs to 8-column stops);
+_cge_sam_gms scans statements: set(s) (_cge_gms_setelems, one-dimensional
+sets, ranges), parameter(s)/scalar(s) (_cge_gms_decl, _cge_gms_list: keys
+r.c, Cartesian lists in parentheses, ranges, eps), table (_cge_gms_table:
+column by overlap with the heading labels, `+` blocks, `;`), alias, and
+assignments `SYM('r','c') = number;` (set-indexed assignments 459). Account
+order: domain sets through aliases, then first appearance; labels
+case-insensitive; then _cge_sam_totals and _cge_sam_start. Missing symbol
+111 with the symbols found; no data 459. `cge_samexport using f.inc|f.gms[,
+symbol() table]`: _cge_sam_gmswrite (set AC, alias ACP, list or table in
+blocks of 8 columns; _cge_gms_numstr). Cross-checked outside the suite:
+GAMS 54 reads the hand-written files and the Malawi list and table to the
+same cells (largest difference 0).
+
+**Comparison** (Section 8). `cge_sam using f, compare [basis() top()
+saving()]`: _cge_cmp_keep stores the model, the benchmark is read under
+preserve by `cge_sam ..., clear` with the read options, _cge_cmp_run calls
+_cge_sam_compare(L1, S1, L0, S0, ...), and _cge_cmp_restore and restore
+return the model and the data. _cge_cmp_basis gives levels, shares of the
+total or of column totals. Measures over the m cells of common accounts
+non-zero in either SAM: mad, rmse, maxabsdiff, wape, swad, theil, corr, psi,
+medpct; counts N_both, N_new, N_gone, N_sign; r(totals) (row, row_benchmark,
+column, column_benchmark, levels). saving(): row, column, sam, benchmark,
+difference, pct, status (_cge_cmp_onlycells adds the cells of accounts in
+one SAM only). No common account 459.
+
+**Synthetic SAMs** (Section 9). `cge_synthetic, sectors(n) [households()
+seed() density() noise() saving()]`: _cge_lcg (Park-Miller, 25 numbers
+discarded after seeding), _cge_synth_build (A as in Section 9; Minv =
+luinv(I - A[en, en]) over the accounts other than row; exports capped at half
+of output by up to 200 passes; Box-Muller noise), _cge_synth_data or
+_cge_synth_write (%21.0g), _cge_synthetic_size (r(N_accounts), r(total),
+r(maxdiff), r(N_nonzero), r(accounts), r(activities), r(commodities),
+r(factors), r(households)). Limits: n ≤ 2,000, h 1-1,000, seed 1 to
+2^31 − 2, density in (0, 1], noise in [0, 1]; maxvar 900 without saving().
+
+**Tests.** `tests/test_samtools_more.do` (sam_tools.md, Section 10).
+
 ## References
 
 Burniaux, J.-M. and T. P. Truong (2002). *GTAP-E: An Energy-Environmental

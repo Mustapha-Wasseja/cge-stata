@@ -19,3 +19,14 @@ cge_sam, labels(account)
 capture noisily cge_balance, fixed(hhd)
 di as err "r(" _rc ");"
 *<<
+
+*>> bal_weights
+cge_sam, labels(account)
+cge_balance, method(ce) reliability(hhd:*=20 row=5) nodisplay
+*<<
+
+*>> bal_errors
+cge_sam, labels(account)
+cge_balance, errors(*:*=0.05 act_*:*=0.02 hhd:lab=0.01) nodisplay
+display r(weights)
+*<<

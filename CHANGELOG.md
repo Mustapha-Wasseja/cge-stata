@@ -5,6 +5,35 @@ each feature are specified in [docs/model_spec.md](docs/model_spec.md), and
 the [Reference Manual](docs/manual/cge-stata-manual.pdf) documents every
 command.
 
+## 0.58.0
+
+Version 0.58.0 extends the SAM tools.
+
+- `cge_balance, reliability()` and `errors()` weight the cells by how well
+  they are known: reliability weights, or relative standard errors from
+  which the weights follow, so that the least reliable cells take most of
+  the change. Both RAS and cross entropy take weights; with relative
+  standard errors, balancing approximates the generalised least-squares
+  adjustment of Stone, Champernowne and Meade (1942) while keeping the sign
+  of every cell.
+- `cge_sam` reads a SAM from a GAMS `.inc` or `.gms` file without GAMS: a
+  parameter given as a list of data, a table or assignments, with
+  `$include` files, comments, ranges and aliases. `cge_samexport` writes
+  one, as a list or a table, which GAMS reads with `$include`.
+- `cge_sam using file, compare` compares the SAM in memory with a benchmark
+  SAM: accounts and cells in one SAM only, nine measures of distance (among
+  them WAPE, SWAD, Theil's U and psi) in levels, shares or column
+  coefficients, the largest differences and the accounts that changed most,
+  and the cells saved as data.
+- `cge_synthetic, sectors()` generates a balanced SAM of any size, with
+  several households, a chosen density of input use and optional noise, the
+  same for a seed on every computer and version of Stata, to test models,
+  solvers and the SAM tools at scale.
+
+The tests are in `test_samtools_more.do`, and section 69 of the
+specification and sections 1, 2, 5.4, 8 and 9 of `sam_tools.md` describe
+the methods.
+
 ## 0.57.0
 
 Version 0.57.0 writes a document of the model. `cge_report, document()`

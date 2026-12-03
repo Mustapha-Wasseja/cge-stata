@@ -21,3 +21,10 @@ quietly cge_map, activities(act_agr act_man act_ser) commodities(com_agr com_man
 cge_samexport, clear mapped long
 list if inlist("_dirtax", row, column) | inlist("_saltax", row, column), noobs sep(0)
 *<<
+
+*>> sxp_gams
+cge_synthetic, clear
+cge_sam, labels(account)
+cge_samexport using sam.gms, replace table
+type sam.gms
+*<<

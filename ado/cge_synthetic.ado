@@ -1,4 +1,4 @@
-*! cge_synthetic.ado  v0.27.1  2026-10-25
+*! cge_synthetic.ado  v0.58.0  2026-12-03
 *! cge-stata: load the synthetic social accounting matrix (SAM)
 *! Loads a bundled synthetic SAM and reports its balance
 *!
@@ -8,7 +8,76 @@
 program define cge_synthetic, rclass
     version 13.0
     syntax [, CLEAR NATional INStitutions MARgins TERritorial MULTiproduct NONimported SUT HEALTH UNBalanced VAT HOME TRADE ///
-        FACTORTax NESTs]
+        FACTORTax NESTs SECTors(integer 0) HOUSEholds(integer 1) SEED(integer 12345) DENSity(real 0.5) NOISE(real 0) ///
+        SAVing(string asis)]
+
+    * A SAM of any size (from version 0.58.0)
+    if `sectors' > 0 {
+        if "`national'`institutions'`margins'`territorial'`multiproduct'`nonimported'`sut'`health'`unbalanced'`vat'`home'`trade'`factortax'`nests'" != "" {
+            display as error "sectors() builds a SAM of its own layout; it does not take a layout option"
+            exit 198
+        }
+        if `sectors' > 2000 {
+            display as error "sectors() is at most 2,000"
+            exit 198
+        }
+        if `households' < 1 | `households' > 1000 {
+            display as error "households() is from 1 to 1,000"
+            exit 198
+        }
+        if `seed' < 1 | `seed' > 2147483646 {
+            display as error "seed() is from 1 to 2,147,483,646"
+            exit 198
+        }
+        if `density' <= 0 | `density' > 1 {
+            display as error "density() is above 0 and at most 1"
+            exit 198
+        }
+        if `noise' < 0 | `noise' > 1 {
+            display as error "noise() is from 0 to 1"
+            exit 198
+        }
+        local savefile
+        local savereplace 0
+        if `"`saving'"' != "" {
+            gettoken savefile rest : saving, parse(",")
+            local rest : subinstr local rest "," ""
+            local rest = strtrim(`"`rest'"')
+            if !inlist(`"`rest'"', "", "replace") {
+                display as error "saving() takes a file name and the option replace"
+                exit 198
+            }
+            local savereplace = (`"`rest'"' == "replace")
+            local savefile = strtrim(`"`savefile'"')
+        }
+        local nacc = 2 * `sectors' + `households' + 9
+        if `"`savefile'"' == "" {
+            if `nacc' + 1 > c(maxvar) {
+                display as error "the SAM has `nacc' accounts, more than fit as variables (set maxvar); write it with saving()"
+                exit 900
+            }
+            if c(changed) & "`clear'" == "" error 4
+            clear
+        }
+        _cge_load
+        mata: _cge_synthetic_size(`sectors', `households', `seed', `density', `noise', st_local("savefile"), `savereplace')
+        local tot = strtrim(string(r(total), "%20.2f"))
+        display as text _n "Synthetic SAM generated: " as result `sectors' as text " sectors, " as result `households' ///
+            as text " " plural(`households', "household group") as text ", seed " as result `seed' _continue
+        if `noise' > 0 display as text ", noise " as result `noise' _continue
+        display ""
+        display as text "Accounts: " as result r(N_accounts) as text "; total " as result "`tot'"
+        display as text "Largest row-column imbalance: " as result %9.2e r(maxdiff)
+        if `"`savefile'"' != "" display as text `"Written to `savefile'; read it with cge_sam using `savefile', direct"'
+        return add
+        return local layout "generated"
+        if `"`savefile'"' != "" return local filename `"`savefile'"'
+        exit
+    }
+    if `"`saving'"' != "" {
+        display as error "saving() goes with sectors()"
+        exit 198
+    }
 
     if ("`national'" != "") + ("`institutions'" != "") + ("`margins'" != "") ///
         + ("`territorial'" != "") + ("`multiproduct'" != "") + ("`nonimported'" != "") ///

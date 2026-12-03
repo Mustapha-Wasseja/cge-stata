@@ -203,7 +203,7 @@ Entry titles, for `\cgeentry` and `\seeentry`:
 | `cge_solve` | Solve the model |
 | `cge_spa` | Structural path analysis of a SAM multiplier |
 | `cge_structure` | Structure of the system: structural singularity and blocks |
-| `cge_synthetic` | Load the synthetic social accounting matrix |
+| `cge_synthetic` | Load or generate a synthetic social accounting matrix |
 | `cge_template` | Write a template that maps SAM accounts to roles and groups |
 | `cge_use` | Load a model saved with cge_save |
 | `cge_variable` | User variables, defined by an expression or determined by user equations |

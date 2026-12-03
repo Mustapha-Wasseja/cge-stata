@@ -1,0 +1,10 @@
+. cge_synthetic, sectors(400) households(10) saving(large.csv, replace)
+
+Synthetic SAM generated: 400 sectors, 10 household groups, seed 12345
+Accounts: 819; total 337941.69
+Largest row-column imbalance:  1.46e-11
+Written to large.csv; read it with cge_sam using large.csv, direct
+
+. cge_sam using large.csv, direct
+SAM read: 819 accounts, total 337941.689
+Largest row-column imbalance:  1.46e-11

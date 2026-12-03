@@ -1,0 +1,14 @@
+. cge_sam, labels(account)
+SAM read: 17 accounts, total 1860.4569
+Largest row-column imbalance:  1.21e+01
+
+. cge_balance, errors(*:*=0.05 act_*:*=0.02 hhd:lab=0.01) nodisplay
+RAS with weights from relative errors: converged in 4 Newton steps
+Largest row-column imbalance:  1.21e+01 before,  5.68e-14 after
+SAM total: 1860.4569 before, 1860.4569 after
+Cells changed: 68 of 68 non-zero; largest relative change  2.10e-01
+Balanced SAM: 17 accounts, total 1860.4569
+Largest row-column imbalance:  5.68e-14
+
+. display r(weights)
+errors

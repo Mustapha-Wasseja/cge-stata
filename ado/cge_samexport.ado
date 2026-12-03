@@ -1,4 +1,4 @@
-*! cge_samexport.ado  v0.3.0  2026-10-18
+*! cge_samexport.ado  v0.58.0  2026-12-03
 *! cge-stata: write the SAM of the current model to a file or to memory
 *! (docs/sam_tools.md, Section 2)
 *!
@@ -7,7 +7,7 @@
 
 program define cge_samexport, rclass
     version 13.0
-    syntax [using/] [, REPLACE LONG MAPPED CLEAR SHEET(string)]
+    syntax [using/] [, REPLACE LONG MAPPED CLEAR SHEET(string) SYMbol(name) TABle]
 
     if `"`using'"' == "" & "`clear'" == "" {
         display as error "give a file with using, or clear to load the SAM as data"
@@ -19,8 +19,21 @@ program define cge_samexport, rclass
 
     if `"`using'"' != "" {
         mata: st_local("ext", strlower(pathsuffix(st_local("using"))))
+        if ("`symbol'" != "" | "`table'" != "") & !inlist("`ext'", ".inc", ".gms") {
+            display as error "symbol() and table go with a GAMS file (.inc or .gms)"
+            exit 198
+        }
         if "`ext'" == ".csv" {
             mata: _cge_sam_write(st_local("using"), `islong', `ismapped', ("`replace'" != ""))
+        }
+        else if inlist("`ext'", ".inc", ".gms") {
+            * a GAMS file (from version 0.58.0)
+            if `islong' {
+                display as error "a GAMS file holds the SAM as a parameter; long does not apply"
+                exit 198
+            }
+            if "`symbol'" == "" local symbol SAM
+            mata: _cge_sam_gmswrite(st_local("using"), `ismapped', ("`replace'" != ""), "`symbol'", ("`table'" != ""))
         }
         else if inlist("`ext'", ".dta", ".xlsx", ".xls") {
             if "`replace'" == "" {
@@ -42,7 +55,7 @@ program define cge_samexport, rclass
             display as text `"SAM saved to `using'"'
         }
         else {
-            display as error "cge_samexport writes .csv, .dta, .xls and .xlsx files"
+            display as error "cge_samexport writes .csv, .dta, .xls, .xlsx, .inc and .gms files"
             exit 198
         }
     }

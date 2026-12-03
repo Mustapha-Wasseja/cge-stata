@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.51.0  18nov2026}{...}
+{* *! version 0.58.0  03dec2026}{...}
 {title:Title}
 
 {p2colset 5 22 24 2}{...}
@@ -10,15 +10,16 @@
 {title:Syntax}
 
 {p 8 12 2}
-{cmd:cge_samexport} [{cmd:using} {it:filename}] [{cmd:,} {opt long} {opt mapped} {opt clear} {opt sheet(string)} {opt replace}]
+{cmd:cge_samexport} [{cmd:using} {it:filename}] [{cmd:,} {opt long} {opt mapped} {opt clear} {opt sheet(string)} {opt sym:bol(name)} {opt tab:le} {opt replace}]
 
 
 {title:Description}
 
 {pstd}
 {cmd:cge_samexport} writes the SAM of the current model, as read, aggregated or
-balanced, to a {cmd:.csv}, {cmd:.dta}, {cmd:.xls} or {cmd:.xlsx} file, or with
-{opt clear} loads it as data (Reference Manual, {it:SAM tools}).
+balanced, to a {cmd:.csv}, {cmd:.dta}, {cmd:.xls} or {cmd:.xlsx} file, or to a
+GAMS file, {cmd:.inc} or {cmd:.gms}, or with {opt clear} loads it as data
+(Reference Manual, {it:SAM tools}).
 
 {pstd}
 Wide output has a variable {cmd:account} and one variable per account. A
@@ -28,8 +29,16 @@ variables. Long output has variables {cmd:row}, {cmd:column} and {cmd:value},
 one observation per non-zero cell.
 
 {pstd}
-Numbers in a CSV file are written with as many digits as needed to read back as
-the same values, so a SAM written and read again with {helpb cge_sam} is
+{bf:GAMS files} (from version 0.58.0). A {cmd:.inc} or {cmd:.gms} file holds the
+set {cmd:AC} of the accounts, its alias {cmd:ACP}, and the SAM as the parameter
+{opt symbol()} ({cmd:SAM} by default) over {cmd:(AC, ACP)}: a list of data, one
+non-zero cell per line, or with {opt table} a table in blocks of eight columns.
+A GAMS program reads it with {cmd:$include}, and {helpb cge_sam} reads it back
+without GAMS.
+
+{pstd}
+Numbers in a CSV or GAMS file are written with as many digits as needed to read
+back as the same values, so a SAM written and read again with {helpb cge_sam} is
 unchanged.
 
 
@@ -50,6 +59,14 @@ unchanged.
 {opt sheet(string)} names the Excel worksheet; the default is {cmd:SAM}.
 
 {phang}
+{opt symbol(name)} (from version 0.58.0) names the parameter of a GAMS file;
+the default is {cmd:SAM}.
+
+{phang}
+{opt table} (from version 0.58.0) writes the parameter of a GAMS file as a
+table; the default is a list of data.
+
+{phang}
 {opt replace} allows an existing file to be replaced.
 
 
@@ -62,6 +79,14 @@ unchanged.
 {phang2}{cmd:. cge_samexport using balanced_sam.xlsx, replace}{p_end}
 
 {phang2}{cmd:. cge_samexport, clear long}{p_end}
+
+{pstd}The balanced SAM for GAMS, as a list of data and as a table named {cmd:MWI}{p_end}
+
+{phang2}{cmd:. cge_samexport using balanced_sam.inc, replace}{p_end}
+
+{phang2}{cmd:. cge_samexport using balanced_sam.gms, replace table symbol(MWI)}{p_end}
+
+{phang2}{cmd:. cge_sam using balanced_sam.gms, symbol(MWI)}{p_end}
 
 
 {title:Also see}

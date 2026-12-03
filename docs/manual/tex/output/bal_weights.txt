@@ -1,0 +1,11 @@
+. cge_sam, labels(account)
+SAM read: 17 accounts, total 1860.4569
+Largest row-column imbalance:  1.21e+01
+
+. cge_balance, method(ce) reliability(hhd:*=20 row=5) nodisplay
+Cross entropy with reliability weights: converged in 3 Newton steps
+Largest row-column imbalance:  1.21e+01 before,  1.34e-12 after
+SAM total: 1860.4569 before, 1852.02469 after
+Cells changed: 65 of 68 non-zero; largest relative change  8.31e-02
+Balanced SAM: 17 accounts, total 1852.02469
+Largest row-column imbalance:  1.34e-12

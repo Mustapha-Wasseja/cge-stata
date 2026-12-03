@@ -1,0 +1,28 @@
+. local acts `r(activities)'
+
+. local coms `r(commodities)'
+
+. local hhs `r(households)'
+
+. quietly cge_sam, labels(account)
+
+. quietly cge_map, activities(`acts') commodities(`coms') households(`hhs') ///
+>     factors(lab_hi lab_lo cap) government(gov) savinv(sav) row(row)       ///
+>     dirtax(tax_dir) saltax(tax_sal) imptax(tax_imp)
+
+. quietly cge_calibrate, sigmava(0.8) sigmaq(2) sigmat(2)
+
+. cge_shock tm, value(0)
+Parameter tm changed for 12 element(s)
+
+. quietly cge_solve, name(notariff)
+
+. cge_check, sim(notariff)
+  [ok]   SAM balance (largest imbalance)                       1.42e-13
+  [ok]   benchmark replication (largest scaled residual)       5.55e-16
+  [ok]   closure is square (free variables minus equations)    0.00e+00
+Simulation notariff:
+  [ok]     solution (largest scaled residual)                  1.20e-14
+  [ok]     Walras's law (WALRAS)                               3.81e-13
+  [ok]     GDP identity (expenditure minus income)             6.82e-13
+All checks passed

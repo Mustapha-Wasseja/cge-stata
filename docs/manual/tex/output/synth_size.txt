@@ -1,0 +1,8 @@
+. cge_synthetic, clear sectors(12) households(3) seed(5)
+
+Synthetic SAM generated: 12 sectors, 3 household groups, seed 5
+Accounts: 36; total 11064.10
+Largest row-column imbalance:  1.42e-13
+
+. display "`r(activities)'"
+act01 act02 act03 act04 act05 act06 act07 act08 act09 act10 act11 act12

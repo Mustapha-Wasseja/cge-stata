@@ -11,7 +11,7 @@ X̄ is the SAM before a command and X the SAM after it.
 
 ## 1. Reading a SAM
 
-`cge_sam` reads a SAM in one of three forms.
+`cge_sam` reads a SAM in one of four forms.
 
 1. **Wide data**: one observation per account, a string variable with the
    account labels and one numeric variable per account (as in version 0.1).
@@ -26,6 +26,10 @@ X̄ is the SAM before a command and X the SAM after it.
    Accounts are ordered as they first appear as row accounts, followed by
    any accounts that appear only as column accounts, so that a SAM written in
    long form and read again keeps its order. A cell given twice is an error.
+4. **GAMS files** (from version 0.58.0; model_spec.md, Section 69): the
+   parameter `symbol()` (`SAM` by default) of a `.inc` or `.gms` file, read
+   without GAMS. (A GDX file, from version 0.10.0, is read through GAMS by
+   `cge_gdx`.)
 
 In the direct reader the first line holds the column labels, the first field
 of each following line the row label, and the remaining fields the values.
@@ -48,6 +52,33 @@ error. The package ships IFPRI's 2019 SAM for Malawi in this form,
 `cge_malawi_sam.csv`, which `cge_sam` reads from the package when the
 working directory has no file of that name; `r(filename)` gives the file
 read.
+
+**GAMS files.** The parameter may be given in any of three ways, or in
+several:
+
+- a list of data, `Parameter SAM(ac,acp) / com1.act1 40, com1.hhd 50 /;`,
+  in which entries are separated by commas or new lines, labels in
+  parentheses stand for each of them (`a1.(a2,a3) 5`), a range `a1*a9` for
+  the labels between, with the zeros of `a01*a09` kept, and `eps` for zero;
+- a `Table`, whose first line holds column labels: a number belongs to the
+  column whose label it overlaps, a line starting with `+` holds the labels
+  of a further block of columns, and `;` ends the table;
+- assignments of numbers to quoted labels, `SAM('com1','act1') = 40;`.
+
+Lines starting with `*` and the lines from `$ontext` to `$offtext` are
+comments; an `$include` file is read in place, a relative name first in the
+folder of the including file; other dollar control lines are left out. Tabs
+count to stops every 8 columns. Labels may be quoted, and are compared
+without regard to case, as in GAMS; a later value of a cell replaces an
+earlier one. The accounts are ordered as the elements of the one-dimensional
+sets of the parameter's indexes, followed through `Alias` statements, when
+the file declares them, and then as labels first appear; a label outside
+those sets is reported. A statement that assigns cells by sets, a loop or a
+computed value is an error (459) that says that GAMS is needed: run the
+file, unload the SAM to a GDX file and read that. A file without the
+parameter is error 111, which lists the parameters it has. Total rows and
+columns are handled as in a published SAM, and labels are converted as in
+the direct reader.
 
 **Labels.** Account labels are used as names in `cge_map`, so they must be
 valid Stata names. In wide data, Stata renames invalid labels when the file is
@@ -72,6 +103,15 @@ including the internal tax accounts.
 
 Numbers are written in the shortest of `%21.0g` and `%24.17g` that reads back
 as the same double, so that a SAM written and read again is unchanged.
+
+A `.inc` or `.gms` file (from version 0.58.0) holds a comment line, the set
+`AC` of the accounts, `Alias (AC, ACP);`, and the SAM as the parameter
+`symbol()` (`SAM` by default) over `(AC, ACP)`: a list of data, one non-zero
+cell `r.c value` per line, or with `table` a table in blocks of eight
+columns, each number ending in the last column of its column label and
+continued blocks marked with `+`. Numbers are written as in a CSV file, with
+a leading zero before a decimal point. A GAMS program reads the file with
+`$include`; GAMS and `cge_sam` read the same cells from it.
 
 ## 3. Mapping template
 
@@ -246,6 +286,45 @@ and after, and the cells with the largest changes.
 The balanced SAM is an estimate. Which totals are known, which cells are
 fixed and which method is used should be stated with any results.
 
+### 5.4 Reliability weights (from version 0.58.0)
+
+The cells of a SAM are not known equally well. With weights w_ij > 0 both
+methods minimise
+
+    D_w(X, X̄) = Σ w_ij ( |x_ij| ln(|x_ij| / |x̄_ij|) − |x_ij| + |x̄_ij| )
+
+subject to their constraints. The solution of Section 5.2 becomes
+
+    x_ij = p_ij exp(a_ij / w_ij) − n_ij exp(−a_ij / w_ij)
+
+the dual φ has w_ij p_ij exp(a_ij / w_ij) and w_ij n_ij exp(−a_ij / w_ij) in
+place of p_ij exp(a_ij) and n_ij exp(−a_ij), with the same gradient, and the
+Hessian has |x_ij| / w_ij in place of |x_ij|. Only the ratios of the weights
+matter. RAS with weights takes every account's target as a known total and
+solves this problem by Newton's method (Section 5.2): the factors r_i and s_j
+of RAS give the solution only when the weights are equal. With equal weights
+both give the solutions without weights.
+
+The weights come from one of two options, each a list of items `cells=#`,
+with cells `row:col`, `row:*`, `*:col`, `*:*` or `account` (its row and
+column), and account names that may hold the wildcards `*` and `?`; a later
+item replaces an earlier one:
+
+- `reliability()`: the weights; cells that no item names have weight 1;
+- `errors()`: relative standard errors e_ij of the cells, from which
+  w_ij = 1 / (e_ij² |x̄_ij|), scaled to a geometric mean of one over the cells
+  that may change. Every such cell needs an error.
+
+With relative standard errors, a second-order expansion at X̄ gives
+
+    D_w ≈ ½ Σ (x_ij − x̄_ij)² / (e_ij x̄_ij)²
+
+the generalised least-squares adjustment of Stone, Champernowne and Meade
+(1942) with independent errors of variance (e_ij x̄_ij)²: the least precise
+cells take most of the change. Unlike least squares, the cross entropy does
+not reverse the sign of a cell or make it zero. The tests check this
+expansion against a least-squares solution computed in the test.
+
 ## 6. Multiplier analysis (from version 0.4.1)
 
 `cge_multiplier` computes the accounting multipliers of the mapped SAM
@@ -351,7 +430,95 @@ no larger than one, as when a SAM has no negative cells, extensions can only
 lower the direct influence, so no path above the threshold is missed. The
 share of the global influence explained by the paths found is reported.
 
-## 8. Testing
+## 8. Comparison with a benchmark SAM (from version 0.58.0)
+
+`cge_sam using file, compare` compares the SAM of the model in memory with a
+benchmark SAM read from a file in any form of Section 1; the model and the
+data in memory are kept. Accounts are matched by label. With `basis()`, the
+cells compared are levels (the default), shares of each SAM's total
+(`shares`), or shares of their column totals (`columns`), the spending
+coefficients a model calibrates.
+
+Let a_k and b_k, k = 1, ..., m, be the cells of the accounts in both SAMs
+that are not zero in either, in the SAM in memory and in the benchmark, and
+d_k = a_k − b_k. The measures are
+
+    mean absolute difference       Σ |d_k| / m
+    root mean squared difference   (Σ d_k² / m)^½
+    largest absolute difference    max |d_k|
+    WAPE                           100 Σ |d_k| / Σ |b_k|
+    SWAD                           Σ |b_k| |d_k| / Σ b_k²
+    Theil's U                      (Σ d_k² / Σ b_k²)^½
+    correlation                    of a and b
+    psi                            Σ p_k ln(p_k / s_k) + Σ q_k ln(q_k / s_k)
+    median absolute change (%)     median of 100 |d_k| / |b_k| over cells not zero in both
+
+with p_k = |a_k| / Σ |a|, q_k = |b_k| / Σ |b|, s_k = (p_k + q_k) / 2 and terms
+with a zero share left out. The weighted absolute percentage error (WAPE)
+weights each difference by the size of the SAM; the standardised weighted
+absolute difference (SWAD; Jackson and Murray 2004) weights it by the size of
+its own cell, so that large cells count for more; Theil's U is the inequality
+coefficient of Theil (1966); psi (Knudsen and Fotheringham 1986) is the
+information of the two distributions of cells about their average, 0 when
+the shares are equal and 2 ln 2 when no cell is in both.
+
+The display lists the accounts of one SAM only, with their share of the
+SAM's absolute total; the counts of cells in both, in one only and of
+opposite signs; the measures; the `top()` cells with the largest absolute
+differences; and the `top()` accounts whose row or column totals, in levels,
+changed most in per cent. `saving()` writes one observation per cell not
+zero in either SAM, including the cells of accounts in one SAM only, with
+the status of each cell. Stored results are listed in `cge_sam.sthlp`.
+
+## 9. Synthetic SAMs of any size (from version 0.58.0)
+
+`cge_synthetic, sectors(n)` generates a balanced SAM of n sectors, to test
+models, solvers and the SAM tools at the size of a real SAM or larger. With h
+households (`households()`) it has 2n + h + 9 accounts: activities `act01`
+... and commodities `com01` ... (one commodity per activity), `lab_hi`,
+`lab_lo`, `cap`, the households (`hhd`, or `hhd01` ...), `gov`, `tax_dir`,
+`tax_sal`, `tax_imp`, `sav` and `row`. Labels have at least two digits.
+
+Every account but the rest of the world spends its income in fixed shares,
+the columns of a matrix A:
+
+- activity j: intermediate inputs of 30 to 60 per cent of output, from its
+  own commodity and from each other commodity with probability `density()`
+  (default 0.5); the rest to the three factors;
+- commodity i: its activity's output and, for four commodities in five and
+  always the first, imports of 5 to 40 per cent of its total, an import tax
+  of up to 15 per cent of imports, and a sales tax of up to 8 per cent of the
+  total;
+- factors: to the households, low-skilled labour more to the first and
+  high-skilled labour and capital more to the last;
+- household k: direct taxes of 2 to 12 per cent and savings of 5 to 20 per
+  cent of income, rising from the first household to the last, and the rest
+  on about four commodities in five;
+- the government: 60 per cent of its income on commodities (always the last),
+  20 per cent on transfers to households and 20 per cent saved; the tax
+  accounts pay the government;
+- investment: commodities, always the first.
+
+The rest of the world's column z holds exports of three commodities in five
+and of the first, transfers to households, grants to the government and
+foreign savings. The totals of the other accounts solve y = A y + z, and the
+SAM is x_ij = a_ij y_j with the column z of the rest of the world, whose
+receipts, the imports, then equal its payments. An export above half the
+output of its activity is set to half that output and the system solved
+again, until none is, so that domestic sales are positive.
+
+The numbers come from the minimal standard generator of Park and Miller
+(1988), u ← 16807 u mod (2³¹ − 1), exact in double precision, so that a seed
+(`seed()`) gives the same SAM in every version of Stata on every computer.
+With `noise(σ)` each cell is multiplied by exp(σ ε), ε standard normal by the
+method of Box and Muller (1958), so that the SAM is out of balance for tests
+of balancing. In a noisy SAM, a commodity without imports and with a small
+sales tax has a total close to its activity's, and RAS targets may then be
+out of reach with the SAM's zeros; cross entropy balances it. `saving()`
+writes the SAM to a CSV file for `cge_sam, direct`, for SAMs with more
+accounts than fit as variables.
+
+## 10. Testing
 
 The Python reference (`reference/cge_ref/samtools.py`) implements aggregation,
 GRAS and the cross-entropy method; its results for a SYNTHETIC unbalanced SAM
@@ -376,6 +543,28 @@ The Stata tests compare:
   Python tests check that identity on five pairs of accounts, the path
   multiplier against the ratio of determinants, and a hand-worked path.
 
+`tests/test_samtools_more.do` (from version 0.58.0) checks:
+
+- reliability weights: equal weights against the methods without weights; the
+  optimality conditions of the weighted measure, ln(x/x̄) w equal to the
+  difference of two multipliers, by regression with residuals below 1e-9; a
+  reliable row changing less and its column more; `errors()` against the
+  same weights given in `reliability()`; and the expansion of Section 5.4
+  against a generalised least-squares solution computed in the test;
+- GAMS files written by hand as lists, tables and assignments, with an
+  `$include`, read to a known matrix, the order of the accounts and the
+  errors; the Malawi SAM written by `cge_samexport` as a list and a table and
+  read back exactly; outside the suite, GAMS itself read the same files to
+  the same cells;
+- the comparison: a SAM against itself; the balanced Malawi SAM against the
+  SAM as published, with every measure recomputed from the saved cells; a
+  renamed account; shares of column totals that sum to one; the model and the
+  data in memory kept;
+- synthetic SAMs: the size, a total fixed to 1e-10 so that the generator
+  gives the same SAM on every version, the same and another seed, exports at
+  most half of output, a SAM that calibrates, solves and passes `cge_check`,
+  `density(1)`, a noisy SAM balanced by cross entropy, and `saving()`.
+
 ## References
 
 Junius, T. and J. Oosterhaven (2003). The solution of updating or
@@ -394,6 +583,24 @@ Research* 13(1): 47–64.
 
 Pyatt, G. and J. I. Round (1979). Accounting and fixed price multipliers in a
 social accounting matrix framework. *Economic Journal* 89(356): 850–873.
+
+Stone, R., D. G. Champernowne and J. E. Meade (1942). The precision of
+national income estimates. *Review of Economic Studies* 9(2): 111–125.
+
+Jackson, R. W. and A. T. Murray (2004). Alternative input-output matrix
+updating formulations. *Economic Systems Research* 16(2): 135–148.
+
+Knudsen, D. C. and A. S. Fotheringham (1986). Matrix comparison,
+goodness-of-fit, and spatial interaction modeling. *International Regional
+Science Review* 10(2): 127–147.
+
+Theil, H. (1966). *Applied Economic Forecasting*. Amsterdam: North-Holland.
+
+Park, S. K. and K. W. Miller (1988). Random number generators: good ones are
+hard to find. *Communications of the ACM* 31(10): 1192–1201.
+
+Box, G. E. P. and M. E. Muller (1958). A note on the generation of random
+normal deviates. *Annals of Mathematical Statistics* 29(2): 610–611.
 
 Defourny, J. and E. Thorbecke (1984). Structural path analysis and multiplier
 decomposition within a social accounting matrix framework. *Economic Journal*

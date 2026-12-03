@@ -1,0 +1,56 @@
+. cge_synthetic, clear
+(16 vars, 15 obs)
+
+Synthetic SAM loaded (standard layout): 15 accounts, total   1743.00
+Largest row-column imbalance:  0.00e+00
+
+. cge_sam, labels(account)
+SAM read: 15 accounts, total 1743
+Largest row-column imbalance:  0.00e+00
+
+. cge_samexport using sam.gms, replace table
+SAM saved to sam.gms: parameter SAM as a table, 15 accounts
+
+. type sam.gms
+* SAM written by cge_samexport (cge-stata 0.58.0): 15 accounts
+Set AC 'accounts' /
+    act_agr,
+    act_man,
+    act_ser,
+    com_agr,
+    com_man,
+    com_ser,
+    lab,
+    cap,
+    hhd,
+    gov,
+    tax_dir,
+    tax_sal,
+    tax_imp,
+    sav,
+    row
+/;
+Alias (AC, ACP);
+Table SAM(AC, ACP) 'social accounting matrix'
+           act_agr  act_man  act_ser  com_agr  com_man  com_ser      lab      cap
+act_agr                                   100
+act_man                                            140
+act_ser                                                     150
+com_agr         10       20        5
+com_man          8       30       15
+com_ser          5       15       20
+lab             40       35       60
+cap             37       40       50
+hhd                                                                  135      127
+tax_sal                                     8       12       10
+tax_imp                                     2        6
+row                                        20       60       20
++              hhd      gov  tax_dir  tax_sal  tax_imp      sav      row
+com_agr         70                                            5       20
+com_man         80        5                                  40       40
+com_ser         80       40                                   5       15
+hhd                      15                                           10
+gov                               25       30        8
+tax_dir         25
+sav             32        3                                           15
+;

@@ -3,8 +3,9 @@
 \cgesec{Description}
 
 \cmd{cge_samexport} writes the SAM of the current model, as read, aggregated
-or balanced, to a \cmd{.csv}, \cmd{.dta}, \cmd{.xls} or \cmd{.xlsx} file, or
-with \opt{}{clear} loads it as data in memory. With \opt{}{mapped}, it writes
+or balanced, to a \cmd{.csv}, \cmd{.dta}, \cmd{.xls} or \cmd{.xlsx} file, to
+a GAMS file, \cmd{.inc} or \cmd{.gms} (from version 0.58.0), or with
+\opt{}{clear} loads it as data in memory. With \opt{}{mapped}, it writes
 instead the SAM to which the model is calibrated: the SAM after the layout
 rewrites of \manref{cge_map}, with its internal tax accounts. The SAM is
 written in wide form, one row and one column per account, or in long form,
@@ -29,6 +30,12 @@ mapping
 \begin{stcode}
 cge_samexport, clear mapped
 \end{stcode}
+Write the SAM as a GAMS include file, the parameter \cmd{SAM} as a list of
+data, and as a table named \cmd{MWI}
+\begin{stcode}
+cge_samexport using sam.inc, replace
+cge_samexport using sam.gms, replace table symbol(MWI)
+\end{stcode}
 
 \cgesec{Syntax}
 
@@ -36,8 +43,9 @@ cge_samexport, clear mapped
 \cmdb{cge_samexport} [\cmd{using} \argu{filename}] [\texttt{,} \argu{options}]
 \end{stsyntax}
 
-\argu{filename} ends in \cmd{.csv}, \cmd{.dta}, \cmd{.xls} or \cmd{.xlsx}.
-\cmd{using} \argu{filename}, \opt{}{clear} or both must be given.
+\argu{filename} ends in \cmd{.csv}, \cmd{.dta}, \cmd{.xls}, \cmd{.xlsx},
+\cmd{.inc} or \cmd{.gms}. \cmd{using} \argu{filename}, \opt{}{clear} or both
+must be given.
 
 \begin{opttable}
 \optgroup{Main}
@@ -47,6 +55,9 @@ cge_samexport, clear mapped
 \optgroup{Files}
 \optarg{}{sheet}{string} & Excel worksheet; default \cmd{SAM}\\
 \opt{}{replace} & allow an existing file to be replaced\\
+\optgroup{GAMS files}
+\optarg{sym}{bol}{name} & name of the parameter; default \cmd{SAM}\\
+\opt{tab}{le} & write the parameter as a table\\
 \end{opttable}
 
 \cgesec{Options}
@@ -69,6 +80,13 @@ combined with \cmd{using}, to write the file and load the data.
 default is \cmd{SAM}.
 
 \item[\opt{}{replace}] allows an existing file to be replaced.
+
+\item[\optarg{sym}{bol}{name}] names the parameter of a GAMS file (from
+version 0.58.0). The default is \cmd{SAM}.
+
+\item[\opt{tab}{le}] writes the parameter of a GAMS file as a table, in
+blocks of eight columns (from version 0.58.0). The default is a list of data,
+one non-zero cell per line. \opt{}{long} does not apply to a GAMS file.
 \end{optdesc}
 
 \cgesec{Remarks and examples}
@@ -105,6 +123,16 @@ uses as tax accounts. The mapped SAM shows them:
 The SAM as read is not changed: without \opt{}{mapped}, \cmd{cge_samexport}
 writes it, with its 13 accounts.
 
+\cgesubsec{Example 4: a GAMS file}
+
+A GAMS file holds the set of the accounts and the SAM as a parameter over it,
+here as a table:
+\stlog{sxp_gams}
+A GAMS program reads the file with \cmd{\$include}, and \manref{cge_sam} reads
+it back without GAMS. Outside the test suite, GAMS read files written in
+both forms, for the synthetic SAM and the Malawi SAM, to the same cells that
+\cmd{cge_sam} reads from them.
+
 \cgesec{Methods and formulas}
 
 Each non-zero number in a CSV file is written with the format
@@ -112,8 +140,19 @@ Each non-zero number in a CSV file is written with the format
 \texttt{\%24.17g}; zeros are written as \cmd{0}. A wide CSV file has the line
 \cmd{account,}\argu{label}\cmd{,}\argu{label}\dots{} followed by one line per
 account, its label and its row of cells; a long CSV file has the line
-\cmd{row,column,value} followed by one line per non-zero cell. \Chapref{chap:samtools}
-describes the output in \secref{sec:writing}.
+\cmd{row,column,value} followed by one line per non-zero cell.
+
+A GAMS file starts with a comment line, then declares
+\cmd{Set AC 'accounts' /} \dots\ \cmd{/;} with one account per line and
+\cmd{Alias (AC, ACP);}. A list of data is
+\cmd{Parameter SAM(AC, ACP) 'social accounting matrix' /} followed by one line
+\argu{row}\cmd{.}\argu{col} \argu{value} per non-zero cell, separated by
+commas, and \cmd{/;}. A table has a line of up to eight column labels, then a
+line per row account with a non-zero cell in those columns, each number
+ending in the last column of its column label; further blocks of columns
+start with \cmd{+}, and \cmd{;} ends the table. Numbers are written as in a
+CSV file, with a zero before a leading decimal point, as GAMS requires.
+\Chapref{chap:samtools} describes the output in \secref{sec:writing}.
 
 \cgesec{Also see}
 

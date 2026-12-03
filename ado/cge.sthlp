@@ -77,7 +77,7 @@ examples. Its repository path is {cmd:docs/manual/cge-stata-manual.pdf}.
 {title:Preparing a SAM}
 
 {p2colset 5 22 24 2}{...}
-{p2col:{helpb cge_sam}}read a SAM of any size, wide or long{p_end}
+{p2col:{helpb cge_sam}}read a SAM of any size, wide, long or from GAMS; compare it with a benchmark{p_end}
 {p2col:{helpb cge_template}}write a template for roles and aggregation, in Excel or CSV{p_end}
 {p2col:{helpb cge_aggregate}}merge accounts into groups{p_end}
 {p2col:{helpb cge_balance}}balance the SAM by RAS or cross entropy{p_end}
@@ -127,7 +127,7 @@ examples. Its repository path is {cmd:docs/manual/cge-stata-manual.pdf}.
 {p2col:{helpb cge_save}}save the model and its simulations{p_end}
 {p2col:{helpb cge_use}}load a saved model{p_end}
 {p2col:{helpb cge_gams}}write the model as a GAMS program; solve it with PATH, CONOPT or IPOPT{p_end}
-{p2col:{helpb cge_synthetic}}load the synthetic SAM used in tests and examples{p_end}
+{p2col:{helpb cge_synthetic}}load the synthetic SAM used in tests and examples, or generate one of any size{p_end}
 {p2colreset}{...}
 
 

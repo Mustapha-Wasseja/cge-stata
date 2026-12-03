@@ -1,0 +1,17 @@
+. type small.gms
+* a small SAM
+Set ac 'accounts' / act, com, lab, hhd, sav /;
+Alias (ac, acp);
+Table SAM(ac,acp) 'a small SAM'
+          act    com    lab    hhd    sav
+act              100
+com         40                  50     10
+lab         60
+hhd                     60
+;
+SAM('sav','hhd') = 10;
+
+. cge_sam using small.gms
+Parameter SAM read from the GAMS file small.gms: 7 cells
+SAM read: 5 accounts, total 330
+Largest row-column imbalance:  0.00e+00

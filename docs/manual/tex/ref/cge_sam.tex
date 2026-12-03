@@ -24,6 +24,12 @@ agree, and reports the largest difference between an account's row and column
 totals. The SAM is then mapped to the model with \manref{cge_map}, after any
 aggregation by \manref{cge_aggregate} and balancing by \manref{cge_balance}.
 
+From version 0.58.0 \cmd{cge_sam} also reads a SAM from a GAMS file,
+\cmd{.inc} or \cmd{.gms}, without GAMS, and with \opt{comp}{are} compares the
+SAM of the model in memory with a benchmark SAM read from a file: what
+balancing or an update did to a SAM, or how a new SAM differs from an earlier
+one.
+
 \cgesec{Quick start}
 
 Read the SAM in memory, with the account labels in the string variable
@@ -51,6 +57,16 @@ it from there
 cge_samexport using malawi_cells.dta, long replace
 cge_sam using malawi_cells.dta, long(row column value) clear
 \end{stcode}
+Write it as a GAMS include file and read it from there, without GAMS
+\begin{stcode}
+cge_samexport using malawi_sam.inc, replace
+cge_sam using malawi_sam.inc
+\end{stcode}
+Balance it and compare the result with the SAM as published
+\begin{stcode}
+cge_balance, nodisplay
+cge_sam using cge_malawi_sam.csv, compare
+\end{stcode}
 
 \cgesec{Syntax}
 
@@ -68,7 +84,21 @@ Long data: one observation per cell
 \opt{}{clear}]
 \end{stsyntax}
 
-\argu{filename} ends in \cmd{.csv}, \cmd{.dta}, \cmd{.xls} or \cmd{.xlsx}.
+A GAMS file, read without GAMS
+\begin{stsyntax}
+\cmdb{cge_sam} \cmd{using} \argu{filename} [\texttt{,} \optarg{sym}{bol}{name}]
+\end{stsyntax}
+
+Comparison of the SAM in memory with a benchmark SAM
+\begin{stsyntax}
+\cmdb{cge_sam} \cmd{using} \argu{filename}\texttt{,} \opt{comp}{are}
+[\optarg{bas}{is}{basis} \optarg{}{top}{\#}
+\optarg{sav}{ing}{\argu{filename}[\texttt{, replace}]} \argu{read\_options}]
+\end{stsyntax}
+
+\argu{filename} ends in \cmd{.csv}, \cmd{.dta}, \cmd{.xls} or \cmd{.xlsx}, or,
+for a GAMS file, in \cmd{.inc} or \cmd{.gms}. \argu{read\_options} are the
+options that read the benchmark SAM.
 
 \begin{opttable}
 \optgroup{Main}
@@ -78,6 +108,13 @@ Long data: one observation per cell
 \optgroup{Files}
 \optarg{}{sheet}{string} & Excel worksheet to read\\
 \opt{}{clear} & allow the data in memory to be replaced by the file\\
+\optgroup{GAMS files}
+\optarg{sym}{bol}{name} & parameter that holds the SAM; default \cmd{SAM}\\
+\optgroup{Comparison}
+\opt{comp}{are} & compare the SAM in memory with the SAM in \argu{filename}\\
+\optarg{bas}{is}{basis} & \cmd{levels}, \cmd{shares} or \cmd{columns}; default \cmd{levels}\\
+\optarg{}{top}{\#} & number of cells and accounts listed; default 10\\
+\optarg{sav}{ing}{\argu{filename}[\texttt{, replace}]} & save the cells compared as a dataset\\
 \end{opttable}
 
 \cgesec{Options}
@@ -107,6 +144,36 @@ The default is the first worksheet.
 
 \item[\opt{}{clear}] allows the data in memory to be replaced when a file is
 read as data. It has no effect with \opt{}{direct}.
+
+\item[\optarg{sym}{bol}{name}] names the parameter with two indexes that holds
+the SAM in a GAMS file; the default is \cmd{SAM}. A \cmd{.inc} or \cmd{.gms}
+file (from version 0.58.0) is read without GAMS, and the name is not
+case-sensitive. A GDX file is read through \manref{cge_gdx}, whose
+\opt{}{norun} and \opt{}{gams()} options \cmd{cge_sam} passes on.
+
+\item[\opt{comp}{are}] compares the SAM of the model in memory with the
+benchmark SAM read from \argu{filename} (from version 0.58.0). The model and
+the data in memory are not changed. The options that read a SAM,
+\opt{lab}{els()}, \opt{}{long()}, \opt{}{direct}, \opt{}{sheet()},
+\opt{sym}{bol()}, \opt{}{norun} and \opt{}{gams()}, apply to the benchmark.
+
+\item[\optarg{bas}{is}{basis}] chooses what is compared: the cells,
+\cmd{levels} (the default); the cells as shares of their SAM's total,
+\cmd{shares}, which leaves out a difference of scale, such as a change of
+units or of the price level; or the cells as shares of their column totals,
+\cmd{columns}, the spending coefficients that a model calibrates.
+
+\item[\optarg{}{top}{\#}] sets the number of cells, and of accounts, listed
+with the largest differences; the default is 10, and \cmd{top(0)} lists none.
+
+\item[\optarg{sav}{ing}{\argu{filename}[\texttt{, replace}]}] saves the cells
+compared, in the units of \opt{bas}{is()}, as a Stata dataset: one observation
+per cell not zero in either SAM, with the variables \cmd{row}, \cmd{column},
+\cmd{sam} (the SAM in memory), \cmd{benchmark}, \cmd{difference}, \cmd{pct}
+(the percentage change from the benchmark) and \cmd{status}: \cmd{both},
+\cmd{only in memory}, \cmd{only in benchmark} or \cmd{opposite signs}, or, for
+the cells of an account in one SAM only, \cmd{account only in memory} or
+\cmd{account only in benchmark}.
 \end{optdesc}
 
 \cgesec{Remarks and examples}
@@ -193,6 +260,34 @@ The SAM balances to the rounding of its cells, $5 \times 10^{-6}$, which
 \manref{cge_balance} removes before calibration. The example of
 \manref{cge} takes it to the results of policy simulations.
 
+\cgesubsec{Example 6: a GAMS file}
+
+A SAM kept for GAMS is read without GAMS. The parameter may be given as a list
+of data, a table or assignments of numbers, or, as here, in more than one of
+these forms:
+\stlog{sam_gams}
+The numbers of the table belong to the columns whose labels they lie under,
+and the accounts are ordered as the elements of the set \cmd{ac}, the domain
+of the parameter's indexes. \manref{cge_samexport} writes a SAM in either
+form. A file that computes the SAM, with assignments by sets or loops, needs
+GAMS, which can unload the SAM to a GDX file for \cmd{cge_sam}. What
+\cmd{cge_sam} reads is described in \secref{sec:reading}.
+
+\cgesubsec{Example 7: a SAM compared with a benchmark}
+
+A synthetic SAM of 20 sectors (\manref{cge_synthetic}) is the benchmark. The
+same SAM with every cell multiplied by a random factor of about 5 per cent,
+then balanced by cross entropy, is an estimate of it. The comparison shows
+how far the estimate is from the benchmark:
+\stlog{sam_compare}
+Balancing removes the imbalance of the noise but not the noise: the cells
+differ by 3.0 per cent of the benchmark's absolute total, and the median cell
+by 3.6 per cent. The largest differences are in the household's spending and
+savings, the largest cells; no cell has appeared, disappeared or changed sign.
+As shares of their column totals, the coefficients that a model calibrates,
+the cells differ by 2.4 per cent. The cells are saved for a closer look:
+\stlog{sam_compare_cols}
+
 \cgesubsec{Example data}
 
 \cmd{cge_malawi_sam.csv} is the 2019 Social Accounting Matrix for Malawi of
@@ -227,9 +322,41 @@ the data presented here.
 \res{r(maxdiff)} & largest difference between an account's row and column totals\\
 \res{r(N_blank)} & number of blank cells read as zero\\
 \resgroup{Macros}
-\res{r(source)} & \cmd{wide}, \cmd{direct} or \cmd{long}\\
+\res{r(source)} & \cmd{wide}, \cmd{direct}, \cmd{long} or \cmd{gams} (a \cmd{.inc} or \cmd{.gms} file)\\
+\res{r(symbol)} & the parameter read from a \cmd{.inc} or \cmd{.gms} file\\
 \res{r(labels)} & variable with the account labels (wide data)\\
 \res{r(filename)} & the file read, the copy shipped with the package for \cmd{cge_malawi_sam.csv}\\
+\end{storedres}
+
+With \opt{comp}{are}, \cmd{cge_sam} stores instead:
+\begin{storedres}
+\resgroup{Scalars}
+\res{r(N_common)} & accounts in both SAMs\\
+\res{r(N_only)} & accounts only in the SAM in memory\\
+\res{r(N_only_benchmark)} & accounts only in the benchmark\\
+\res{r(N_cells)} & cells of the accounts in both, not zero in either SAM\\
+\res{r(N_both)} & of which not zero in both\\
+\res{r(N_new)} & of which zero in the benchmark only\\
+\res{r(N_gone)} & of which zero in the SAM in memory only\\
+\res{r(N_sign)} & of which of opposite signs\\
+\res{r(total)} & total of the SAM in memory\\
+\res{r(total_benchmark)} & total of the benchmark\\
+\res{r(mad)} & mean absolute difference\\
+\res{r(rmse)} & root mean squared difference\\
+\res{r(maxabsdiff)} & largest absolute difference\\
+\res{r(wape)} & weighted absolute percentage error\\
+\res{r(swad)} & standardised weighted absolute difference\\
+\res{r(theil)} & Theil's $U$\\
+\res{r(corr)} & correlation of the cells\\
+\res{r(psi)} & psi statistic\\
+\res{r(medpct)} & median absolute percentage change of the cells not zero in both\\
+\resgroup{Macros}
+\res{r(basis)} & \cmd{levels}, \cmd{shares} or \cmd{columns}\\
+\res{r(only)} & accounts only in the SAM in memory\\
+\res{r(only_benchmark)} & accounts only in the benchmark\\
+\res{r(saving)} & the dataset saved\\
+\resgroup{Matrices}
+\res{r(totals)} & row and column totals, in levels, of the accounts in both SAMs\\
 \end{storedres}
 
 \cgesec{Methods and formulas}
@@ -249,12 +376,38 @@ removed, then any leading digits, and the result is cut to 32 characters. A
 label for which this gives no valid name (an empty string or a reserved word),
 or the same name as another label, is an error that names the label. In wide
 data loaded from a file, Stata's own renaming applies, and the variable names
-are used. The three readers are described in \secref{sec:reading}.
+are used. The readers are described in \secref{sec:reading}.
+
+\textit{Comparison.} Let $a_k$ and $b_k$, $k = 1, \dots, m$, be the cells of
+the accounts in both SAMs that are not zero in either, in the SAM in memory
+and in the benchmark, as levels, as shares of their SAM's total or as shares
+of their column totals, and $d_k = a_k - b_k$. The measures are
+\begin{gather*}
+\text{MAD} = \frac1m \sum_k |d_k|, \qquad
+\text{RMSE} = \Bigl(\frac1m \sum_k d_k^2\Bigr)^{1/2}, \qquad
+\text{WAPE} = 100\, \frac{\sum_k |d_k|}{\sum_k |b_k|},\\
+\text{SWAD} = \frac{\sum_k |b_k|\, |d_k|}{\sum_k b_k^2}, \qquad
+U = \Bigl(\frac{\sum_k d_k^2}{\sum_k b_k^2}\Bigr)^{1/2}, \qquad
+\psi = \sum_k p_k \ln \frac{p_k}{s_k} + \sum_k q_k \ln \frac{q_k}{s_k},
+\end{gather*}
+with $p_k = |a_k| / \sum_l |a_l|$, $q_k = |b_k| / \sum_l |b_l|$ and $s_k =
+(p_k + q_k)/2$, the terms with a zero share left out. WAPE weights each
+difference by the size of the SAM, and the standardised weighted absolute
+difference by the size of its own cell \citep{jackson2004}, so that large
+cells count for more; $U$ is the inequality coefficient of \citet{theil1966};
+$\psi$ \citep{knudsen1986} is the information of the two distributions of
+cells about their average, 0 when their shares are equal and $2 \ln 2$ when
+no cell is in both. The correlation is that of $a$ and $b$, and the median
+absolute change is the median of $100\, |d_k| / |b_k|$ over the cells not
+zero in both. The totals compared are the row and column totals of the
+accounts, in levels, and the accounts listed are those whose row or column
+total changed most in per cent. The comparison is described in
+\secref{sec:compare}.
 
 \cgesec{Also see}
 
 \begin{alsosee}
-\seeentry{cge_synthetic}{Load the synthetic social accounting matrix}
+\seeentry{cge_synthetic}{Load or generate a synthetic social accounting matrix}
 \seeentry{cge_template}{Write a template that maps SAM accounts to roles and groups}
 \seeentry{cge_aggregate}{Merge SAM accounts into groups}
 \seeentry{cge_balance}{Balance a SAM by RAS or cross entropy}

@@ -150,12 +150,14 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
 
 ### SAM tools, elasticities and GAMS
 
-- Reading SAMs from CSV files, data in memory or GDX files, a mapping
-  template, aggregation, balancing by RAS or cross entropy, and export
+- Reading SAMs from CSV files, data in memory, GDX files or GAMS `.inc`
+  and `.gms` files, a mapping template, aggregation, balancing by RAS or
+  cross entropy with reliability weights or relative standard errors of
+  the cells, comparison with a benchmark SAM, and export, also to GAMS
   (`cge_sam`, `cge_template`, `cge_aggregate`, `cge_balance`,
-  `cge_samexport`); SYNTHETIC SAMs for testing (`cge_synthetic`). A SAM
-  file as published, with a column of descriptions and a total row and
-  column, is read as it is.
+  `cge_samexport`). SYNTHETIC SAMs for testing, bundled or generated at
+  any size (`cge_synthetic`). A SAM file as published, with a column of
+  descriptions and a total row and column, is read as it is.
 - A real SAM to work with: IFPRI's 2019 SAM for Malawi, shipped with the
   package and read by `cge_sam using cge_malawi_sam.csv`.
 - A library of published elasticities with their sources, and the
@@ -169,7 +171,7 @@ five test models the solutions agree with GAMS/MPSGE to about 1e-13.
 
 ## Status
 
-The current version is 0.57.0. Every change, version by version, is listed
+The current version is 0.58.0. Every change, version by version, is listed
 in [CHANGELOG.md](CHANGELOG.md).
 
 | Milestone | Status |

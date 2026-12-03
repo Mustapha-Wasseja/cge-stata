@@ -1,4 +1,4 @@
-\cgeentry{cge_synthetic}{Load the synthetic social accounting matrix}
+\cgeentry{cge_synthetic}{Load or generate a synthetic social accounting matrix}
 
 \cgesec{Description}
 
@@ -7,6 +7,10 @@
 \manref{cge_sam} reads. It checks that the SAM is square and that its row and
 column labels match, and reports its total and the largest difference between
 an account's row and column totals.
+
+From version 0.58.0, \cmd{cge_synthetic} also generates a balanced SAM of
+any number of sectors and households, with a seed, to test models, solvers
+and SAM tools at the size of a real SAM or larger.
 
 The SAMs are SYNTHETIC: they were constructed for testing and teaching and
 describe no country. The examples of this manual use them.
@@ -26,11 +30,27 @@ Load the unbalanced SAM used by the examples of \cmd{cge_balance}
 \begin{stcode}
 cge_synthetic, clear unbalanced
 \end{stcode}
+Generate a SAM of 40 sectors and five household groups
+\begin{stcode}
+cge_synthetic, clear sectors(40) households(5)
+\end{stcode}
+Generate a SAM of 1,000 sectors, write it to a file and read it directly
+\begin{stcode}
+cge_synthetic, sectors(1000) saving(sam1000.csv, replace)
+cge_sam using sam1000.csv, direct
+\end{stcode}
 
 \cgesec{Syntax}
 
+A bundled SAM
 \begin{stsyntax}
 \cmdb{cge_synthetic} [\texttt{,} \opt{}{clear} \argu{layout}]
+\end{stsyntax}
+
+A SAM of any size
+\begin{stsyntax}
+\cmdb{cge_synthetic}\texttt{,} \optarg{sect}{ors}{\#} [\argu{generate\_options}
+\opt{}{clear}]
 \end{stsyntax}
 
 \begin{opttable}[\argu{layout}]
@@ -53,10 +73,45 @@ cge_synthetic, clear unbalanced
 At most one \argu{layout} may be given; the default is the standard layout of
 15 accounts.
 
+\begin{opttable}[\argu{generate\_options}]
+\optarg{sect}{ors}{\#} & number of sectors, each an activity and its commodity, up to 2,000\\
+\optarg{house}{holds}{\#} & number of household groups, from 1 to 1,000; default 1\\
+\optarg{}{seed}{\#} & seed of the numbers that generate the SAM; default 12345\\
+\optarg{dens}{ity}{\#} & probability that an activity uses another commodity; default 0.5\\
+\optarg{}{noise}{\#} & standard deviation of the log of a factor applied to each cell; default 0\\
+\optarg{sav}{ing}{\argu{filename}[\texttt{, replace}]} & write the SAM to a CSV file instead of memory\\
+\end{opttable}
+
 \cgesec{Options}
 
 \begin{optdesc}
 \item[\opt{}{clear}] allows the data in memory to be replaced.
+
+\item[\optarg{sect}{ors}{\#}] generates a SAM of \argu{\#} sectors, each an
+activity and the commodity it makes, from 1 to 2,000, instead of loading a
+bundled SAM (from version 0.58.0). It may not be combined with a
+\argu{layout}. The SAM is described in Remarks and examples and in Methods
+and formulas.
+
+\item[\optarg{house}{holds}{\#}] sets the number of household groups, from 1,
+the default, to 1,000.
+
+\item[\optarg{}{seed}{\#}] sets the seed, from 1 to 2,147,483,646; the
+default is 12345. A seed gives the same SAM in every version of Stata on every
+computer.
+
+\item[\optarg{dens}{ity}{\#}] sets the probability that an activity buys each
+commodity other than its own as an intermediate input, above 0 and at most 1;
+the default is 0.5. With \cmd{density(1)} every activity buys every
+commodity.
+
+\item[\optarg{}{noise}{\#}] multiplies every cell by $e^{\#\varepsilon}$, with
+$\varepsilon$ standard normal and drawn for each cell, so that the SAM no
+longer balances, to test balancing; \argu{\#} is from 0, the default, to 1.
+
+\item[\optarg{sav}{ing}{\argu{filename}[\texttt{, replace}]}] writes the SAM
+to a CSV file, which \manref{cge_sam} reads with \opt{}{direct}, instead of
+loading it as data: for SAMs with more accounts than fit as variables.
 
 \item[\opt{nat}{ional}] loads the economy of the standard layout as many
 national SAMs record it: exports are recorded as sales by the activities to the
@@ -158,6 +213,21 @@ Each SAM is stored as a CSV file and loaded as wide data: the string variable
 column account. Cell $(r, c)$ is a payment from the column account $c$ to the
 row account $r$. The data are not yet a model: \manref{cge_sam} reads them.
 
+With \opt{sect}{ors()}, \cmd{cge_synthetic} generates a balanced SAM. With
+$n$ sectors and $h$ households it has $2n + h + 9$ accounts: activities
+\cmd{act01}, \cmd{act02}, \dots, each making one commodity, \cmd{com01},
+\cmd{com02}, \dots; high- and low-skilled labour (\cmd{lab_hi},
+\cmd{lab_lo}) and capital (\cmd{cap}); the households (\cmd{hhd}, or
+\cmd{hhd01}, \dots); the government (\cmd{gov}); direct, sales and import tax
+accounts (\cmd{tax_dir}, \cmd{tax_sal}, \cmd{tax_imp}); savings--investment
+(\cmd{sav}); and the rest of the world (\cmd{row}), the roles that
+\manref{cge_map} needs, with the labels returned in \cmd{r()}. Every account
+but the rest of the world spends its income in shares drawn at random, and
+the totals solve the multiplier system of those shares, so the SAM balances.
+The draws are described in Methods and formulas. A SAM with
+\opt{}{noise()} may have commodities whose totals cannot reach RAS targets
+with the SAM's zeros; \cmd{cge_balance, method(ce)} balances it.
+
 \cgesubsec{Example 1: the standard SAM}
 
 The columns of the activities record their purchases of intermediate inputs and
@@ -179,6 +249,19 @@ perturbed:
 \stlog{synth_unbal}
 \manref{cge_balance} balances it.
 
+\cgesubsec{Example 4: a SAM of any size}
+
+A SAM of 12 sectors and three household groups has 36 accounts:
+\stlog{synth_size}
+It is a complete economy, which maps, calibrates, solves and passes the checks
+of \manref{cge_check}:
+\stlog{synth_model}
+A SAM of 400 sectors and ten household groups has 819 accounts. It is written
+to a file and read directly:
+\stlog{synth_large}
+It is generated in under a second; the SAMs of up to 2,000 sectors test how
+the solvers scale with the size of a real SAM and beyond.
+
 \cgesec{Stored results}
 
 \cmd{cge_synthetic} stores the following in \cmd{r()}:
@@ -189,7 +272,18 @@ perturbed:
 \res{r(maxdiff)} & largest difference between an account's row and column totals\\
 \resgroup{Macros}
 \res{r(accounts)} & account labels, in the order of the SAM\\
-\res{r(filename)} & path of the bundled SAM file\\
+\res{r(filename)} & path of the bundled SAM file, or the file of \opt{sav}{ing()}\\
+\end{storedres}
+A generated SAM also stores:
+\begin{storedres}
+\resgroup{Scalars}
+\res{r(N_nonzero)} & number of non-zero cells\\
+\resgroup{Macros}
+\res{r(layout)} & \cmd{generated}\\
+\res{r(activities)} & activities\\
+\res{r(commodities)} & commodities\\
+\res{r(factors)} & factors\\
+\res{r(households)} & households\\
 \end{storedres}
 
 \cgesec{Methods and formulas}
@@ -220,11 +314,47 @@ standard & \cmd{cge_synthetic_sam.csv} & \opt{}{sut} & \cmd{cge_synthetic_sam_su
  & & \opt{nest}{s} & \cmd{cge_synthetic_sam_nest.csv}\\
 \end{cgetable}
 
+\textit{SAMs of any size.} Every account but the rest of the world spends its
+income in fixed shares, the columns of a matrix $A$:
+\begin{itemize}
+\item an activity buys intermediate inputs worth 30 to 60 per cent of its
+output, from its own commodity and from each other commodity with probability
+\opt{dens}{ity()}, and pays the rest to the three factors;
+\item a commodity is supplied by its activity and, for four commodities in
+five and always the first, by imports of 5 to 40 per cent of its total, with
+an import tax of up to 15 per cent of imports and a sales tax of up to 8 per
+cent of its total;
+\item factor income goes to the households, low-skilled labour more to the
+first and high-skilled labour and capital more to the last;
+\item a household pays direct taxes of 2 to 12 per cent and saves 5 to 20 per
+cent of its income, both rising from the first household to the last, and
+spends the rest on about four commodities in five;
+\item the government spends 60 per cent of its income on commodities, always
+including the last, 20 per cent on transfers to households and saves 20 per
+cent; the tax accounts pay the government;
+\item investment buys commodities, always including the first.
+\end{itemize}
+The rest of the world's payments $z$ are exports of three commodities in five
+and of the first, transfers to households, grants to the government and
+foreign savings. The totals $y$ of the other accounts solve $y = A y + z$, and
+the SAM is $x_{ij} = a_{ij} y_j$, with the column $z$ for the rest of the
+world, whose receipts, the imports, then equal its payments. An export above
+half the output of its activity is set to half that output and the system is
+solved again, until none is, so that domestic sales are positive.
+
+The numbers come from the minimal standard generator of \citet{park1988},
+$u_{k+1} = 16807\, u_k \bmod (2^{31} - 1)$, which is exact in double
+precision, so that a seed gives the same SAM in every version of Stata on
+every computer. With \opt{}{noise()} $= \sigma$, each cell is multiplied by
+$e^{\sigma \varepsilon}$, with $\varepsilon$ standard normal by the method of
+\citet{box1958}. The generated SAM is described in \secref{sec:synthetic}.
+
 \cgesec{Also see}
 
 \begin{alsosee}
 \seeentry{cge_sam}{Read a social accounting matrix}
 \seeentry{cge_map}{Assign SAM accounts to model roles}
+\seeentry{cge_balance}{Balance a SAM by RAS or cross entropy}
 \seeentry{cge}{Computable general equilibrium modelling in Stata}
 \seechapter{chap:samtools}{SAM tools}
 \end{alsosee}

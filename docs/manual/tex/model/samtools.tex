@@ -10,7 +10,7 @@ $i$.
 
 \section{Reading a SAM}\label{sec:reading}
 
-\manref{cge_sam} reads a SAM in one of three forms:
+\manref{cge_sam} reads a SAM in one of four forms:
 \begin{enumerate}
 \item \textbf{Wide data}: one observation per account, a string variable with
 the account labels and one numeric variable per account, from data in memory or
@@ -25,12 +25,42 @@ value. The number of accounts is limited only by memory. Accounts are ordered
 as they first appear as row accounts, followed by any that appear only as
 column accounts, so that a SAM written in long form and read again keeps its
 order. A cell given twice is an error.
+\item \textbf{A GAMS file} (from version 0.58.0): the parameter
+\cmd{symbol()} (\cmd{SAM} by default) of a \cmd{.inc} or \cmd{.gms} file, read
+without GAMS, as described below. A GDX file is read through GAMS by
+\manref{cge_gdx}.
 \end{enumerate}
 In the direct reader the first line holds the column labels, the first field of
 each following line the row label, and the remaining fields the values. Fields
 may be quoted. A blank field is a zero, counted in \res{r(N_blank)}; a field
 that is not a number (for example \cmd{1,234} with a thousands separator) is an
 error, never a zero. Row and column labels must agree, in the same order.
+
+\textbf{GAMS files.} The parameter may be given in any of three ways, or in
+several:
+\begin{itemize}
+\item a list of data, \cmd{Parameter SAM(ac,acp) / com1.act1 40, com1.hhd 50 /;},
+whose entries are separated by commas or new lines; labels in parentheses
+stand for each of them (\cmd{a1.(a2,a3) 5}), a range \cmd{a1*a9} for the
+labels between, keeping the zeros of \cmd{a01*a09}, and \cmd{eps} for zero;
+\item a \cmd{Table}, whose first line holds column labels: a number belongs to
+the column whose label it overlaps, a line starting with \cmd{+} holds the
+labels of a further block of columns, and \cmd{;} ends the table;
+\item assignments of numbers to quoted labels, \cmd{SAM('com1','act1') = 40;}.
+\end{itemize}
+Lines starting with \cmd{*} and the lines from \cmd{\$ontext} to
+\cmd{\$offtext} are comments; an \cmd{\$include} file is read in place, a
+relative name first in the folder of the file that includes it; other dollar
+control lines are left out, and tabs count to stops every 8 columns. Labels
+may be quoted and are compared without regard to case, as in GAMS, and a later
+value of a cell replaces an earlier one. The accounts are ordered as the
+elements of the sets of the parameter's indexes, followed through
+\cmd{Alias} statements, when the file declares them, and then as labels first
+appear. A statement that assigns cells by sets, a loop or a computed value
+needs GAMS: \cmd{cge_sam} stops and says so, and the SAM can be unloaded to a
+GDX file. Total rows and columns are treated as in a published SAM, and labels
+are converted as in the direct reader. GAMS itself reads the files of the
+tests to the same cells.
 
 \textbf{Labels.} Account labels are used as names in \manref{cge_map}, so they
 must be valid Stata names. In wide data, Stata renames invalid labels when the
@@ -52,7 +82,10 @@ such limit). Long output has the variables \cmd{row}, \cmd{column} and
 the layout rewrites of section~\ref{sec:layouts} is written instead, with the
 internal tax accounts. Numbers are written in the shortest of \texttt{\%21.0g}
 and \texttt{\%24.17g} that reads back as the same double, so that a SAM written
-and read again is unchanged.
+and read again is unchanged. A \cmd{.inc} or \cmd{.gms} file (from version
+0.58.0) holds the set \cmd{AC} of the accounts, its alias \cmd{ACP}, and the
+SAM as a parameter over them, as a list of data or, with \cmd{table}, as a
+table; a GAMS program reads it with \cmd{\$include}.
 
 \section{Mapping templates}\label{sec:template}
 
@@ -189,6 +222,32 @@ the SAM total before and after, and the cells with the largest changes. The
 balanced SAM is an estimate: which totals are known, which cells are fixed and
 which method is used should be stated with any results.
 
+\subsection{Reliability weights}\label{sec:weights}
+
+The cells of a SAM are not known equally well: a flow from the national
+accounts is more reliable than one split from a survey. From version 0.58.0,
+both methods take weights $w_{ij} > 0$ and minimise
+\begin{equation*}
+D_w(X, \bar X) = \sum_{ij} w_{ij} \Bigl(|x_{ij}|\,\ln\frac{|x_{ij}|}{|\bar x_{ij}|} - |x_{ij}| + |\bar x_{ij}|\Bigr),
+\end{equation*}
+so that a cell with a larger weight changes less. The solution of cross
+entropy becomes $x_{ij} = p_{ij}\, e^{a_{ij}/w_{ij}} - n_{ij}\,
+e^{-a_{ij}/w_{ij}}$; the dual has the same gradient, and its Hessian has
+$|x_{ij}|/w_{ij}$ in place of $|x_{ij}|$. RAS with weights takes every target
+as a known total and solves the same problem by Newton's method, since its
+row and column factors give the solution only when the weights are equal.
+
+\cmd{reliability()} gives the weights, and \cmd{errors()} the relative
+standard errors $e_{ij}$ of the cells, from which $w_{ij} = 1/(e_{ij}^2
+|\bar x_{ij}|)$. Then, near $\bar X$,
+\begin{equation*}
+D_w(X, \bar X) \approx \frac12 \sum_{ij} \frac{(x_{ij} - \bar x_{ij})^2}{(e_{ij}\,\bar x_{ij})^2},
+\end{equation*}
+the generalised least-squares adjustment of \citet{stone1942}, in which the
+least precise cells take most of the change; unlike least squares, the cross
+entropy keeps the sign of every cell. The tests check this expansion against
+a least-squares solution.
+
 \section{Accounting multipliers}\label{sec:multipliers}
 
 \manref{cge_multiplier} computes the accounting multipliers of the mapped SAM
@@ -288,3 +347,50 @@ With intensities no larger than one, as when a SAM has no negative cells,
 extensions can only lower the direct influence, so no path above the threshold
 is missed. The share of the global influence explained by the paths found is
 reported.
+
+\section{Comparing SAMs}\label{sec:compare}
+
+\manref{cge_sam} with \cmd{compare} (from version 0.58.0) compares the SAM of
+the model in memory with a benchmark SAM read from a file in any of the forms
+of \secref{sec:reading}; the model and the data in memory are kept. It shows
+what balancing or an update did to a SAM, or how a new SAM differs from an
+earlier one. Accounts are matched by label, and those of one SAM only are
+listed with their share of the SAM's absolute total. The cells compared are
+those of the accounts in both SAMs that are not zero in either: as levels,
+as shares of their SAM's total, which leaves out a difference of scale, or as
+shares of their column totals, the spending coefficients a model calibrates.
+
+With $a_k$ and $b_k$ the cells in memory and in the benchmark and $d_k = a_k
+- b_k$, the measures are the mean absolute and root mean squared differences,
+the largest absolute difference, the weighted absolute percentage error
+$100 \sum_k |d_k| / \sum_k |b_k|$, the standardised weighted absolute
+difference $\sum_k |b_k|\,|d_k| / \sum_k b_k^2$ \citep{jackson2004}, which
+gives large cells more weight, Theil's $U = (\sum_k d_k^2 / \sum_k
+b_k^2)^{1/2}$ \citep{theil1966}, the correlation of the cells, the psi
+statistic of \citet{knudsen1986}, the information of the two distributions of
+cells about their average, from 0 for equal shares to $2 \ln 2$ for SAMs with
+no cell in common, and the median absolute percentage change of the cells not
+zero in both. Cells that appear, disappear or change sign are counted, the
+cells with the largest differences and the accounts whose totals changed most
+are listed, and the cells can be saved as data.
+
+\section{Synthetic SAMs of any size}\label{sec:synthetic}
+
+\manref{cge_synthetic} with \cmd{sectors()} (from version 0.58.0) generates a
+balanced SAM of any number of sectors, up to 2,000, and of household groups,
+to test models, solvers and the SAM tools at the size of a real SAM or larger.
+Each sector is an activity and the commodity it makes; there are two types of
+labour and capital, the government with direct, sales and import taxes,
+savings--investment and the rest of the world. Every account but the rest of
+the world spends its income in fixed shares drawn at random, with the density
+of intermediate input use chosen by \cmd{density()}; households differ in
+their factor incomes, tax rates and saving rates. The rest of the world buys
+exports, at most half of an activity's output, makes transfers and grants and
+saves. The totals solve the multiplier system $y = A y + z$ of the shares
+$A$ and the payments $z$ of the rest of the world, so that the SAM balances.
+
+The numbers come from the generator of \citet{park1988}, which is exact in
+double precision, so that a seed gives the same SAM on every computer and
+version of Stata; the tests fix the total of a SAM to $10^{-10}$. With
+\cmd{noise()}, each cell is multiplied by a lognormal factor
+\citep{box1958}, to test balancing.

@@ -9,7 +9,8 @@ methods are available: RAS, which sets every account's total to a target, and
 cross entropy, which estimates the totals that are not known together with the
 cells. Both keep the sign of every cell, every zero cell and the cells listed
 in \opt{fix}{ed()}, and both minimise the same measure of the information added
-to the SAM.
+to the SAM. From version 0.58.0, reliability weights or relative standard
+errors of the cells make the cells that are known best change least.
 
 \cgesec{Quick start}
 
@@ -27,6 +28,16 @@ payment to the rest of the world and every import tariff
 \begin{stcode}
 cge_balance, method(ce) totals(hhd:290) fixed(row:* tax_imp:*)
 \end{stcode}
+Balance by cross entropy, with the household's receipts twenty times as
+reliable as the other cells
+\begin{stcode}
+cge_balance, method(ce) reliability(hhd:*=20)
+\end{stcode}
+Balance by RAS, with relative standard errors of 5 per cent for every cell and
+1 per cent for the household's labour income
+\begin{stcode}
+cge_balance, errors(*:*=0.05 hhd:lab=0.01)
+\end{stcode}
 
 \cgesec{Syntax}
 
@@ -40,9 +51,12 @@ cge_balance, method(ce) totals(hhd:290) fixed(row:* tax_imp:*)
 \optarg{targ}{ets}{rule} & RAS targets of the accounts not in \opt{tot}{als()}: \cmd{average}, \cmd{rows} or \cmd{columns}; default \cmd{average}\\
 \optarg{tot}{als}{\argu{account}\texttt{:}\argu{value} \dots} & known account totals\\
 \optarg{fix}{ed}{list} & cells kept at their values\\
+\optgroup{Weights}
+\optarg{rel}{iability}{list} & reliability weights of cells\\
+\optarg{err}{ors}{list} & relative standard errors of cells\\
 \optgroup{Iteration}
 \optarg{tol}{erance}{\#} & tolerance, relative to the largest absolute cell; default \texttt{1e-10}\\
-\optarg{iter}{ate}{\#} & maximum number of iterations; default 10,000 for RAS and 100 for cross entropy\\
+\optarg{iter}{ate}{\#} & maximum number of iterations; default 10,000 for RAS, 100 for cross entropy and for RAS with weights\\
 \optgroup{Reporting}
 \opt{nod}{isplay} & suppress the table of the largest changes\\
 \end{opttable}
@@ -70,6 +84,25 @@ their values: a cell \argu{row}\cmd{:}\argu{col}, a whole row
 column, \argu{account}. Every account named must be in the SAM; \cmd{*:*} is an
 error.
 
+\item[\optarg{rel}{iability}{list}] gives reliability weights of cells (from
+version 0.58.0), as items \argu{cells}\cmd{=}\argu{\#} separated by spaces: a
+cell \argu{row}\cmd{:}\argu{col}\cmd{=}\argu{\#}, a whole row
+\argu{row}\cmd{:*=}\argu{\#}, a whole column \cmd{*:}\argu{col}\cmd{=}\argu{\#},
+every cell \cmd{*:*=}\argu{\#}, or an account's row and column
+\argu{account}\cmd{=}\argu{\#}. Account names may hold the wildcards \cmd{*}
+and \cmd{?}, as in \cmd{act_*:*=5}. A later item replaces an earlier one for
+the cells both name, and the cells that no item names have weight 1. Weights
+must be positive, and only their ratios matter: a cell of weight 10 is ten
+times as costly to change as a cell of weight 1.
+
+\item[\optarg{err}{ors}{list}] gives relative standard errors of cells (from
+version 0.58.0) in the same form, for example
+\cmd{errors(*:*=0.1 hhd:lab=0.02)}, where 0.02 says that the cell is known to
+within about 2 per cent. The weights follow from them, as in Methods and
+formulas. Every cell that may change needs an error, so the list usually
+starts with \cmd{*:*}. \opt{rel}{iability()} and \opt{err}{ors()} may not be
+combined.
+
 \item[\optarg{tol}{erance}{\#}] sets the convergence tolerance: every balance
 and every target or known total is met to \argu{\#} times the larger of one
 and the largest absolute cell of the SAM before balancing. The default is
@@ -77,7 +110,8 @@ and the largest absolute cell of the SAM before balancing. The default is
 
 \item[\optarg{iter}{ate}{\#}] sets the maximum number of iterations: RAS
 iterations, each a row and a column step, or Newton steps of cross entropy. The
-default is 10,000 for RAS and 100 for cross entropy.
+default is 10,000 for RAS and 100 for cross entropy and for RAS with weights,
+which takes Newton steps.
 
 \item[\opt{nod}{isplay}] suppresses the table of the cells with the largest
 changes.
@@ -158,6 +192,24 @@ that do not respect it cannot be met, and RAS stops with error 430 when its gap
 no longer falls. Cross entropy, which needs fewer totals, can often balance
 such a SAM.
 
+\cgesubsec{Example 4: reliability weights}
+
+The cells of a SAM are not all known equally well: a flow taken from the
+national accounts is more reliable than one split from a household survey.
+Suppose that the household's receipts are known well and the payments and
+receipts of the rest of the world fairly well. Weights of 20 and 5 make those
+cells twenty and five times as costly to change as the others:
+\stlog{bal_weights}
+Relative standard errors say the same in terms of precision. Here most cells
+are known to within 5 per cent, the receipts of the activities to within 2 per
+cent and the household's labour income to within 1 per cent:
+\stlog{bal_errors}
+RAS reaches the same targets as without weights, the average totals, but the
+least precise cells take most of the change. With weights it takes Newton
+steps on the cross entropy with every total given, rather than row and column
+steps, since the row and column factors of RAS give the solution only when
+all weights are equal.
+
 \cgesec{Stored results}
 
 \cmd{cge_balance} stores the following in \cmd{r()}:
@@ -174,6 +226,7 @@ such a SAM.
 \res{r(N_blank)} & always 0\\
 \resgroup{Macros}
 \res{r(method)} & \cmd{ras} or \cmd{ce}\\
+\res{r(weights)} & \cmd{reliability}, \cmd{errors} or empty\\
 \end{storedres}
 
 \cgesec{Methods and formulas}
@@ -257,6 +310,37 @@ converge, no balanced SAM with the same pattern of signs and zeros may exist.
 When every total is known, the solution is the RAS solution, with $r_i =
 e^{\mu_i + \rho_i}$ and $s_j = e^{-\mu_j}$.
 
+\textit{Reliability weights.} With weights $w_{ij} > 0$, both methods
+minimise
+\begin{equation*}
+D_w(X, \bar X) = \sum_{(i,j) \in Z} w_{ij} \Bigl( |x_{ij}| \ln \frac{|x_{ij}|}{|\bar x_{ij}|} - |x_{ij}| + |\bar x_{ij}| \Bigr)
+\end{equation*}
+subject to the constraints of cross entropy; RAS gives every account its
+target as a known total. The solution is
+\begin{equation*}
+x_{ij} = p_{ij}\, e^{a_{ij}/w_{ij}} - n_{ij}\, e^{-a_{ij}/w_{ij}} + f_{ij},
+\end{equation*}
+with $a_{ij}$ as before. The dual is $\varphi$ with $w_{ij} p_{ij}
+e^{a_{ij}/w_{ij}}$ and $w_{ij} n_{ij} e^{-a_{ij}/w_{ij}}$ in place of $p_{ij}
+e^{a_{ij}}$ and $n_{ij} e^{-a_{ij}}$; its gradient is unchanged, and its
+Hessian has $|x_{ij} - f_{ij}| / w_{ij}$ in place of $|x_{ij} - f_{ij}|$.
+Without negative cells and with equal weights this is the RAS solution, but
+with unequal weights $x_{ij}$ is not of the form $r_i \bar x_{ij} s_j$, so RAS
+with weights uses Newton's method. With \opt{err}{ors()} giving the relative
+standard error $e_{ij}$ of each cell,
+\begin{equation*}
+w_{ij} = \frac{1}{e_{ij}^2\, |\bar x_{ij}|},
+\end{equation*}
+scaled to a geometric mean of one over $Z$, which does not change $X$. A
+second-order expansion of $D_w$ at $\bar X$ gives
+\begin{equation*}
+D_w(X, \bar X) \approx \frac12 \sum_{(i,j) \in Z} \frac{(x_{ij} - \bar x_{ij})^2}{(e_{ij}\, \bar x_{ij})^2},
+\end{equation*}
+the generalised least-squares adjustment of Stone, Champernowne and Meade
+(1942) with independent errors of variance $(e_{ij} \bar x_{ij})^2$, in which
+the least precise cells take most of the change. Unlike least squares, the
+cross entropy does not reverse the sign of a cell or make it zero.
+
 \textit{Results.} The number of cells changed counts the cells with $x_{ij} \ne
 \bar x_{ij}$, and the largest relative change is $\max_{ij} |x_{ij} - \bar
 x_{ij}| / |\bar x_{ij}|$ over the non-zero cells of $\bar X$.
@@ -277,6 +361,8 @@ Paper 6, Center for Global Trade Analysis, Purdue University.
 \item Robinson, S., A. Cattaneo, and M. El-Said. 2001. Updating and estimating
 a social accounting matrix using cross entropy methods. \textit{Economic
 Systems Research} 13: 47--64.
+\item Stone, R., D. G. Champernowne, and J. E. Meade. 1942. The precision of
+national income estimates. \textit{Review of Economic Studies} 9: 111--125.
 \end{list}
 
 \cgesec{Also see}

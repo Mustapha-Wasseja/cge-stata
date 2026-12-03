@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.51.0  18nov2026}{...}
+{* *! version 0.58.0  03dec2026}{...}
 {title:Title}
 
 {p2colset 5 20 22 2}{...}
@@ -11,8 +11,8 @@
 
 {p 8 12 2}
 {cmd:cge_balance} [{cmd:,} {opt meth:od(ras|ce)} {opt targ:ets(average|rows|columns)}
-{opt tot:als(account:value ...)} {opt fix:ed(list)} {opt tol:erance(#)} {opt iter:ate(#)}
-{opt nod:isplay}]
+{opt tot:als(account:value ...)} {opt fix:ed(list)} {opt rel:iability(list)} {opt err:ors(list)}
+{opt tol:erance(#)} {opt iter:ate(#)} {opt nod:isplay}]
 
 
 {title:Description}
@@ -51,6 +51,30 @@ the SAM, and RAS stopped with error 430.
 with the cells, subject to balance and to any totals given in {opt totals()}.
 It is solved by Newton's method on the dual problem. With every total given, it
 gives the RAS solution.
+
+{pstd}
+{bf:Reliability weights} (from version 0.58.0). The cells of a SAM are not all
+known equally well: a flow taken from the national accounts is more reliable
+than one split from a survey. With {opt reliability()} or {opt errors()}, each
+cell's part of the measure is multiplied by a weight w, so that a cell with a
+larger weight changes less,
+
+{p 8 8 2}
+D = sum over cells of w (|x| ln(|x| / |x0|) - |x| + |x0|),
+
+{pstd}
+and a positive cell becomes x0 exp(a/w), where a is the combination of the
+multipliers of its row and column that it would have without weights.
+{opt reliability()} gives the weights: a cell of weight 10 is ten times as
+costly to change as a cell of weight 1, the default. {opt errors()} gives the
+relative standard error of each cell instead, and sets w = 1/(se^2 |x0|). Near
+x0 the measure is then half the sum of ((x - x0)/(se x0))^2, the generalised
+least-squares adjustment of Stone, Champernowne and Meade (1942), in which the
+cells that are least precise take most of the change; unlike least squares,
+the cross entropy keeps the sign of every cell. Both methods take weights. RAS
+with weights meets the same targets, by Newton steps on the cross entropy with
+every total given, since the row and column factors of RAS give the solution
+only when all weights are equal.
 
 {pstd}
 This is not the column-coefficient cross entropy of Robinson, Cattaneo and
@@ -92,13 +116,31 @@ a whole row {it:row}{cmd::*}, a whole column {cmd:*:}{it:col}, or an account's
 row and column ({it:account}).
 
 {phang}
+{opt reliability(list)} (from version 0.58.0) gives reliability weights of
+cells, as items {it:cells}{cmd:=}{it:#} separated by spaces: a cell
+{it:row}{cmd::}{it:col}{cmd:=}{it:#}, a whole row {it:row}{cmd::*=}{it:#}, a
+whole column {cmd:*:}{it:col}{cmd:=}{it:#}, every cell {cmd:*:*=}{it:#}, or an
+account's row and column {it:account}{cmd:=}{it:#}. Account names may hold the
+wildcards {cmd:*} and {cmd:?}, as in {cmd:act_*:*=5}. A later item replaces an
+earlier one for the cells both name, and cells that no item names have weight
+1. Weights must be positive; only their ratios matter.
+
+{phang}
+{opt errors(list)} (from version 0.58.0) gives relative standard errors of
+cells in the same form, for example {cmd:errors(*:*=0.1 hhd:lab=0.02)}, where
+0.02 says that the cell is known to within about 2 per cent. Every cell that
+may change needs an error, so the list usually starts with {cmd:*:*}.
+{opt reliability()} and {opt errors()} may not be combined.
+
+{phang}
 {opt tolerance(#)} sets the convergence tolerance, relative to the largest
 absolute cell; every balance and target is met to {it:#} times
 max(1, largest cell). The default is 1e-10.
 
 {phang}
 {opt iterate(#)} sets the maximum number of iterations: by default 10,000 for
-RAS and 100 for cross entropy.
+RAS and 100 for cross entropy and for RAS with weights, which take Newton
+steps.
 
 {phang}
 {opt nodisplay} suppresses the table of the largest changes.
@@ -115,6 +157,21 @@ RAS and 100 for cross entropy.
 {phang2}{cmd:. cge_sam, labels(account)}{p_end}
 
 {phang2}{cmd:. cge_balance, method(ce) totals(act_agr:97 hhd:290) fixed(row:* hhd:lab)}{p_end}
+
+{pstd}The household's receipts known well and the rest of the world's payments
+and receipts fairly well: cross entropy with reliability weights{p_end}
+
+{phang2}{cmd:. cge_sam, labels(account)}{p_end}
+
+{phang2}{cmd:. cge_balance, method(ce) reliability(hhd:*=20 row=5)}{p_end}
+
+{pstd}RAS with relative standard errors: 5 per cent for most cells, 2 per cent
+for the receipts of the activities and 1 per cent for the household's labour
+income{p_end}
+
+{phang2}{cmd:. cge_sam, labels(account)}{p_end}
+
+{phang2}{cmd:. cge_balance, errors(*:*=0.05 act_*:*=0.02 hhd:lab=0.01)}{p_end}
 
 {pstd}A real SAM that balances to the rounding of its cells: IFPRI's 2019 SAM for
 Malawi ({helpb cge_sam##data:cge_sam}, {it:Example data}). Construction ({cmd:acons},
@@ -140,6 +197,7 @@ totals are one cell{p_end}
 {synopt:{cmd:r(N_accounts)}}number of accounts{p_end}
 {p2col 5 20 24 2: Macros}{p_end}
 {synopt:{cmd:r(method)}}{cmd:ras} or {cmd:ce}{p_end}
+{synopt:{cmd:r(weights)}}{cmd:reliability}, {cmd:errors} or empty{p_end}
 
 
 {title:References}
@@ -161,6 +219,10 @@ McDougall, R. A. (1999). Entropy theory and RAS are friends. GTAP Working Paper
 Robinson, S., A. Cattaneo and M. El-Said (2001). Updating and estimating a
 social accounting matrix using cross entropy methods.
 {it:Economic Systems Research} 13(1): 47-64.
+
+{phang}
+Stone, R., D. G. Champernowne and J. E. Meade (1942). The precision of national
+income estimates. {it:Review of Economic Studies} 9(2): 111-125.
 
 
 {title:Also see}
